@@ -33,7 +33,7 @@ function CheckRow({ label, checked, onPress, strong }: { label: string; checked:
   const styles = useStyles();
   const colors = useColors();
   return <Pressable accessibilityRole="checkbox" accessibilityLabel={label} aria-checked={checked} onPress={onPress} style={styles.checkRow}>
-    <View style={[styles.box, checked && styles.boxChecked]}>{checked ? <Icon name="check" size={16} color={colors.background} /> : null}</View>
+    <View style={[styles.box, checked && styles.boxChecked]}>{checked ? <Icon name="check" size={18} color={colors.background} /> : null}</View>
     <AppText weight={strong ? 'semibold' : 'regular'} style={styles.checkLabel}>{label}</AppText>
   </Pressable>;
 }
@@ -102,8 +102,8 @@ export function AuthOnboardingScreen(): React.JSX.Element {
         else if (router.canGoBack()) router.back();
         else router.replace('/auth/login');
       }} style={styles.back}>
-        <Icon name="arrow-left" size={20} />
-        <AppText weight="semibold">이전</AppText>
+        <Icon name="arrow-left" size={22} />
+        <AppText weight="semibold" style={styles.backLabel}>이전</AppText>
       </Pressable> : <View />}
       <AppText weight="medium" accessibilityLabel={`3단계 중 ${step}단계`} style={styles.stepText}>{step}/3</AppText>
     </View>
@@ -129,7 +129,7 @@ export function AuthOnboardingScreen(): React.JSX.Element {
           </Pressable>
         </View>)}
       </View>
-      <Button label="다음" disabled={!allAgreed} onPress={() => setStep(2)} />
+      <Button size="large" label="다음" disabled={!allAgreed} onPress={() => setStep(2)} />
     </View> : null}
 
     {step === 2 ? <View style={styles.section}>
@@ -149,16 +149,16 @@ export function AuthOnboardingScreen(): React.JSX.Element {
           <AppText style={styles.unit}>{field.unit}</AppText>
         </View>)}
       </View>
-      <AppText accessibilityLiveRegion="polite" style={error ?? submitError ? styles.error : styles.hint}>
+      <AppText accessibilityLiveRegion="polite" style={[error ?? submitError ? styles.error : styles.hint, keepAll]}>
         {error ?? submitError ?? (check.ok ? `${birth.year}년 ${Number(birth.month)}월 ${Number(birth.day)}일로 입력했어요. 다음을 누르면 바꾸기 어려워요.`
           : '예: 2008년 5월 12일 → 2008 / 5 / 12')}
       </AppText>
-      <Button label="다음" disabled={!birthFilled || submitting} onPress={() => void submitBirth()} />
+      <Button size="large" label="다음" disabled={!birthFilled || submitting} onPress={() => void submitBirth()} />
     </View> : null}
 
     {step === 3 && !minor ? <View style={styles.section}>
       <View style={styles.doneIcon}><Icon name="check" size={30} color={colors.background} /></View>
-      <Button label="시작하기" onPress={start} />
+      <Button size="large" label="시작하기" onPress={start} />
     </View> : null}
 
     {step === 3 && minor ? <View style={styles.section}>
@@ -176,8 +176,8 @@ export function AuthOnboardingScreen(): React.JSX.Element {
       </View>
       {guardianRequested ? <AuthStatus icon="clock" title="보호자 동의를 기다리고 있어요"
         description="그동안 무료 회차는 볼 수 있어요. 보호자 확인 방법은 법률 검토 후 정해요. 시안이라 실제 요청은 보내지 않았어요." />
-        : <Button label="보호자 동의 요청하기" onPress={() => setGuardianRequested(true)} />}
-      <Button label="무료 시청으로 시작하기" variant={guardianRequested ? 'primary' : 'secondary'} onPress={start} />
+        : <Button size="large" label="보호자 동의 요청하기" onPress={() => setGuardianRequested(true)} />}
+      <Button size="large" label="무료 시청으로 시작하기" variant={guardianRequested ? 'primary' : 'secondary'} onPress={start} />
     </View> : null}
 
     <View style={styles.footer}>
@@ -189,7 +189,7 @@ export function AuthOnboardingScreen(): React.JSX.Element {
         <View style={styles.sheet}>
           <AppText weight="bold" accessibilityRole="header" style={styles.sheetTitle}>{viewing?.label}</AppText>
           {viewing?.body.map((line) => <AppText key={line} style={styles.sheetBody}>{line}</AppText>)}
-          <Button label="닫기" variant="secondary" onPress={() => setViewing(null)} style={styles.sheetClose} />
+          <Button size="large" label="닫기" variant="secondary" onPress={() => setViewing(null)} style={styles.sheetClose} />
         </View>
       </View>
     </Modal>
@@ -198,45 +198,46 @@ export function AuthOnboardingScreen(): React.JSX.Element {
 
 const useStyles = createThemedStyles((colors) => ({
   page: { maxWidth: 480, paddingTop: 8, gap: 22 },
-  top: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 8 },
-  stepText: { color: colors.muted, fontSize: 13 },
+  top: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  back: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 8 },
+  backLabel: { fontSize: 17, lineHeight: 24 },
+  stepText: { color: colors.muted, fontSize: 15 },
   progress: { flexDirection: 'row', gap: 6, marginTop: -14 },
   segment: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.elevated },
   segmentDone: { backgroundColor: colors.accent },
   heading: { gap: 10 },
-  title: { fontSize: 25, lineHeight: 34, letterSpacing: -0.7 },
-  description: { color: colors.muted, fontSize: 15, lineHeight: 23 },
-  section: { gap: 14 },
-  card: { borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 8 },
+  title: { fontSize: 27, lineHeight: 36, letterSpacing: -0.7 },
+  description: { color: colors.muted, fontSize: 17, lineHeight: 26 },
+  section: { gap: 16 },
+  card: { borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 18, paddingVertical: 8 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginVertical: 6 },
-  checkRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  box: { width: 24, height: 24, borderRadius: 7, borderWidth: 1.5, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
+  checkRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  box: { width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
   boxChecked: { backgroundColor: colors.accent, borderColor: colors.accent },
-  checkLabel: { flexShrink: 1, fontSize: 15 },
+  checkLabel: { flexShrink: 1, fontSize: 17, lineHeight: 25 },
   consentRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   consentLabel: { flex: 1 },
-  view: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
-  viewLabel: { color: colors.muted, fontSize: 14, textDecorationLine: 'underline' },
+  view: { minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center' },
+  viewLabel: { color: colors.muted, fontSize: 16, textDecorationLine: 'underline' },
   birthRow: { flexDirection: 'row', gap: 10 },
   birthField: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
   birthYear: { flex: 1.5 },
-  input: { flex: 1, minWidth: 0, minHeight: 52, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-    color: colors.text, fontFamily: typography.medium, fontSize: 18, textAlign: 'center', paddingHorizontal: 8 },
+  input: { flex: 1, minWidth: 0, minHeight: 60, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
+    color: colors.text, fontFamily: typography.semibold, fontSize: 22, textAlign: 'center', paddingHorizontal: 8 },
   inputError: { borderColor: colors.danger },
-  unit: { color: colors.muted, fontSize: 15 },
-  hint: { color: colors.muted, fontSize: 13, lineHeight: 19 },
-  error: { color: colors.danger, fontSize: 13, lineHeight: 19 },
+  unit: { color: colors.muted, fontSize: 17 },
+  hint: { color: colors.muted, fontSize: 15, lineHeight: 22 },
+  error: { color: colors.danger, fontSize: 15, lineHeight: 22 },
   doneIcon: { alignSelf: 'center', width: 64, height: 64, borderRadius: 32, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', marginVertical: 12 },
-  listTitle: { fontSize: 14, marginTop: 8, marginBottom: 2 },
-  listRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 32 },
-  listText: { fontSize: 15 },
+  listTitle: { fontSize: 16, marginTop: 8, marginBottom: 2 },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 },
+  listText: { fontSize: 17 },
   locked: { color: colors.muted },
-  small: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 6, marginBottom: 6 },
+  small: { color: colors.muted, fontSize: 14, lineHeight: 21, marginTop: 6, marginBottom: 6 },
   footer: { gap: 6 },
   backdrop: { flex: 1, padding: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop },
   sheet: { width: '100%', maxWidth: 420, gap: 10, borderRadius: 20, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: 22 },
-  sheetTitle: { fontSize: 20, lineHeight: 28 },
-  sheetBody: { color: colors.text, fontSize: 14, lineHeight: 22 },
+  sheetTitle: { fontSize: 22, lineHeight: 30 },
+  sheetBody: { color: colors.text, fontSize: 16, lineHeight: 25 },
   sheetClose: { marginTop: 8 },
 }));

@@ -10,13 +10,11 @@ import { ApiError } from '@/common/http/api';
 import { SocialLoginCancelledError } from '@/features/auth/socialLogin';
 import { beginSocialLogin } from '@/features/auth/socialLoginFlow';
 import { completeOnboarding } from '@/features/auth/onboarding';
+import { getDramaList } from '@/features/drama/dramaContent';
 
-jest.mock('@expo/vector-icons/FontAwesome', () => {
-  const { Text: MockText } = require('react-native');
-  return function MockFontAwesome() {
-    return <MockText />;
-  };
-});
+jest.mock('@/features/drama/dramaContent', () => ({
+  getDramaList: jest.fn(async () => ({ items: [], page: 1, hasNext: false })),
+}));
 
 jest.mock('@/features/user/UserProvider', () => {
   const context = {
@@ -143,14 +141,23 @@ function expectNoAuthOrStorageSideEffects() {
 describe('소셜 로그인 화면', () => {
   test('별도 회원가입 없이 Google·카카오·네이버 로그인을 표시한다', () => {
     renderAuth('/auth/login');
-    expect(screen.getByText('로그인하고 시작하기')).toBeOnTheScreen();
-    expect(screen.getAllByRole('button', { name: /로 로그인$/ }).map(button => button.props.accessibilityLabel))
-      .toEqual(['Google로 로그인', '카카오로 로그인', '네이버로 로그인']);
-    expect(screen.queryByRole('button', { name: 'Apple로 로그인' })).not.toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'peeka 로그인' })).toBeOnTheScreen();
+    expect(screen.getAllByRole('button', { name: /로 계속하기$/ }).map(button => button.props.accessibilityLabel))
+      .toEqual(['카카오로 계속하기', '네이버로 계속하기', 'Google로 계속하기']);
+    expect(screen.queryByRole('button', { name: 'Apple로 계속하기' })).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: '회원가입' })).not.toBeOnTheScreen();
     expect(screen.queryByText('시안 화면이에요. 실제 로그인은 연결 전이에요.')).not.toBeOnTheScreen();
     expect(mockBegin).not.toHaveBeenCalled();
     expectNoAuthOrStorageSideEffects();
+  });
+
+  test('배경 포스터를 불러오지 못해도 로그인 버튼과 나중에 하기를 그대로 쓴다', async () => {
+    (getDramaList as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    renderAuth('/auth/login');
+    expect(getDramaList).toHaveBeenCalledWith({ page: 1 });
+    expect(await screen.findByRole('button', { name: '카카오로 계속하기' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '나중에 할게요' })).toBeEnabled();
+    expect(screen.queryByText('offline')).not.toBeOnTheScreen();
   });
 
   test.each([
@@ -161,7 +168,7 @@ describe('소셜 로그인 화면', () => {
     mockBegin.mockResolvedValueOnce(socialSession(true));
     const user = createUser();
     const view = renderAuth('/auth/login');
-    await user.press(screen.getByRole('button', { name: `${name}로 로그인` }));
+    await user.press(screen.getByRole('button', { name: `${name}로 계속하기` }));
     expect(await screen.findByRole('header', { name: '약관에 동의해 주세요' })).toBeOnTheScreen();
     expect(view.getPathname()).toBe('/auth/onboarding');
     expect(mockBegin).toHaveBeenCalledWith(key, authTestContext.socialLogin);
@@ -171,7 +178,7 @@ describe('소셜 로그인 화면', () => {
     mockBegin.mockResolvedValueOnce(socialSession(false));
     const user = createUser();
     const view = renderAuth('/auth/login');
-    await user.press(screen.getByRole('button', { name: '카카오로 로그인' }));
+    await user.press(screen.getByRole('button', { name: '카카오로 계속하기' }));
     expect(await screen.findByText('홈 화면')).toBeOnTheScreen();
     expect(view.getPathname()).toBe('/');
   });
@@ -180,10 +187,10 @@ describe('소셜 로그인 화면', () => {
     mockBegin.mockReturnValueOnce(new Promise(() => undefined));
     const user = createUser();
     const view = renderAuth('/auth/login');
-    await user.press(screen.getByRole('button', { name: 'Google로 로그인' }));
-    expect(screen.getByRole('button', { name: 'Google로 로그인' })).toBeBusy();
-    expect(screen.getByRole('button', { name: '네이버로 로그인' })).toBeDisabled();
-    await user.press(screen.getByRole('button', { name: '네이버로 로그인' }));
+    await user.press(screen.getByRole('button', { name: 'Google로 계속하기' }));
+    expect(screen.getByRole('button', { name: 'Google로 계속하기' })).toBeBusy();
+    expect(screen.getByRole('button', { name: '네이버로 계속하기' })).toBeDisabled();
+    await user.press(screen.getByRole('button', { name: '네이버로 계속하기' }));
     expect(mockBegin).toHaveBeenCalledTimes(1);
     expect(view.getPathname()).toBe('/auth/login');
   });
@@ -194,13 +201,13 @@ describe('소셜 로그인 화면', () => {
       .mockRejectedValueOnce(new ApiError(403, 'AUTH_ACCOUNT_UNAVAILABLE'));
     const user = createUser();
     renderAuth('/auth/login');
-    await user.press(screen.getByRole('button', { name: 'Google로 로그인' }));
+    await user.press(screen.getByRole('button', { name: 'Google로 계속하기' }));
     expect(await screen.findByText('로그인을 취소했어요.')).toBeOnTheScreen();
-    await user.press(screen.getByRole('button', { name: 'Google로 로그인' }));
+    await user.press(screen.getByRole('button', { name: 'Google로 계속하기' }));
     expect(await screen.findByText('로그인하지 못했어요. 다시 시도해 주세요.')).toBeOnTheScreen();
-    await user.press(screen.getByRole('button', { name: '네이버로 로그인' }));
+    await user.press(screen.getByRole('button', { name: '네이버로 계속하기' }));
     expect(await screen.findByText('이용이 제한된 계정이에요.')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Google로 로그인' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Google로 계속하기' })).toBeEnabled();
   });
 
   test('닫기는 이전 화면으로 돌아가고 직접 진입한 나중에 하기는 홈으로 간다', async () => {
@@ -221,7 +228,7 @@ describe('소셜 로그인 화면', () => {
     const user = createUser();
     const view = renderAuth('/auth/onboarding');
     await user.press(screen.getByRole('button', { name: '이전' }));
-    expect(await screen.findByRole('button', { name: 'Google로 로그인' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'Google로 계속하기' })).toBeOnTheScreen();
     expect(view.getPathname()).toBe('/auth/login');
   });
 });
