@@ -12,3 +12,12 @@ export type NativeSessionResponse = SessionFields & {
 };
 
 export type WebSessionResponse = Omit<NativeSessionResponse, 'refreshToken'>;
+
+export type SocialSessionResponse = NativeSessionResponse & {
+  onboardingRequired: boolean;
+};
+
+export type OnboardingResponse = {
+  birthDate: string;
+  onboardingCompletedAt: string;
+};

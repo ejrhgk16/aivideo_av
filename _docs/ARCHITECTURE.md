@@ -19,8 +19,11 @@ admin (Next.js) ── SQL ──> shared MySQL <── back (schema owner)
 | `src/common/theme/ThemeProvider.tsx`, `src/common/storage/themePreferenceStorage*.ts` | Root owner of the light/dark choice and its persistence (native SecureStore, web localStorage). |
 | `src/features/` | Feature state, API calls, and response types in `*Responses.ts`. |
 | `src/features/auth/authAge.ts` | Pure KST birth-date validation and age calculation for the auth screens. |
+| `src/features/auth/socialLogin.ts` | Social login API calls, PKCE generation, and callback state check. |
+| `src/features/auth/socialLoginFlow.ts`, `socialLoginFlow.web.ts` | Platform login flow: native `expo-web-browser` auth session via the API bounce; web full-page redirect with the pending attempt in sessionStorage. |
+| `src/features/auth/onboarding.ts` | First-use setup API call and the terms versions shown on screen. |
 | `src/features/drama/resumePoint.ts` | Pure start/resume rule shared by the home hero, the 빼꼼 feed, and the preview player: which episode the primary button opens and its label ("1화 무료로 보기", "8화 이어보기", "9화 보기", "24화 다시 보기"). |
-| `src/screens/AuthLoginScreen.tsx`, `AuthOnboardingScreen.tsx` | Social login preview and first-use terms/birth-date setup; draft input stays local to onboarding. |
+| `src/screens/AuthLoginScreen.tsx`, `AuthCallbackScreen.tsx`, `AuthOnboardingScreen.tsx` | Google/Kakao/Naver login, the web provider return point (`/auth/callback`), and first-use terms/birth-date setup saved through the API. |
 | `assets/` | Static images, icons, fonts, and licenses. |
 | `assets/images/peeka/` | PEEKA mascot images, one file per slot (`logo`, `strip`, `loading`, `loading-egg`, `empty`, `locked`), rendered through `Peeka` in `components/ui.tsx`. |
 | `tests/` | Frontend test suites, shared setup, and test support. |
@@ -37,6 +40,9 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/{domain}/entities/` | Domain TypeORM entities. |
 | `src/{domain}/*Responses.ts` | Public response types, separate from entities and query rows. |
 | `src/identity/` | User identity, JWT authentication, and login sessions. |
+| `src/identity/socialProviders.ts` | Google/Kakao/Naver authorize URLs, code exchange and profile id lookup, provider mode (real keys, development mock, unavailable), redirect allow-list. |
+| `src/identity/socialLoginService.ts`, `socialLoginController.ts` | Signed state, social account upsert (`user_social_accounts`, one account per provider), token issue via `TokenService`, native callback bounce, development mock consent page. |
+| `src/identity/onboardingService.ts`, `onboardingController.ts` | First-use setup: required terms versions (`user_terms_agreements`) and birth date on `users`. |
 | `src/playback/` | Playback access, saved videos, watch progress, and history. |
 | `src/common/entities/` | Shared persistence base entities. |
 | `src/common/error/` | Shared errors and application-wide HTTP exception mapping. |
@@ -65,7 +71,7 @@ Operator web app (Next.js App Router). It reads and writes the same MySQL databa
 
 `auth-prototype/` preserves the `front/` source from `ai/app-auth` at commit `0f10df4c180a8b613cb4dd07d3d85d616e2d3ea7` as a standalone reference. It is separate from the active `front/` application; usage is documented in `front/README.md`.
 
-The active `front/` app owns the `/auth/login` preview and `/auth/onboarding` first-use setup routes, with no separate signup entry. Provider buttons always open first-use setup until real OAuth and new-user detection are connected. Local form state does not create a session; the existing `/login` route remains the development auto-login entry point.
+The active `front/` app owns the `/auth/login`, `/auth/callback`, and `/auth/onboarding` routes, with no separate signup entry. Provider buttons run the server-side authorization code flow; first login creates a member and opens first-use setup, which is saved with `POST /me/onboarding`. Without provider keys the development backend serves a mock consent page. The existing `/login` route remains the development auto-login entry point.
 
 | Path | Responsibility |
 | --- | --- |

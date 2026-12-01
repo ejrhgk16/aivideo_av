@@ -4,17 +4,21 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Wallet } from '../economy/entities/index.js';
-import { AuthSession, RefreshToken, User } from './entities/index.js';
+import { AuthSession, RefreshToken, User, UserSocialAccount, UserTermsAgreement } from './entities/index.js';
 import { JwtAuthGuard } from './jwtAuthGuard.js';
 import { OptionalJwtAuthGuard } from './optionalJwtAuthGuard.js';
 import { JwtStrategy } from './jwtStrategy.js';
 import { LoginController } from './loginController.js';
 import { LoginService } from './loginService.js';
+import { OnboardingController } from './onboardingController.js';
+import { OnboardingService } from './onboardingService.js';
+import { SocialLoginController } from './socialLoginController.js';
+import { SocialLoginService } from './socialLoginService.js';
 import { TokenService } from './tokenService.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, Wallet, AuthSession, RefreshToken]),
+    TypeOrmModule.forFeature([User, Wallet, AuthSession, RefreshToken, UserSocialAccount, UserTermsAgreement]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       inject: [ConfigService],
@@ -28,8 +32,8 @@ import { TokenService } from './tokenService.js';
       },
     }),
   ],
-  controllers: [LoginController],
-  providers: [LoginService, TokenService, JwtStrategy, JwtAuthGuard, OptionalJwtAuthGuard],
+  controllers: [LoginController, SocialLoginController, OnboardingController],
+  providers: [LoginService, SocialLoginService, OnboardingService, TokenService, JwtStrategy, JwtAuthGuard, OptionalJwtAuthGuard],
   exports: [JwtAuthGuard, OptionalJwtAuthGuard, PassportModule],
 })
 export class IdentityModule {}

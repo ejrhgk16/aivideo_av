@@ -36,4 +36,10 @@ export class User extends AuditedEntity {
     nullable: true,
   })
   productionCompanyId!: string | null;
+
+  @Column({ name: 'birth_date', type: 'date', nullable: true })
+  birthDate!: string | null;
+
+  @Column({ name: 'onboarding_completed_at', type: 'datetime', precision: 3, nullable: true })
+  onboardingCompletedAt!: Date | null;
 }

@@ -22,7 +22,7 @@ const makeUser = (uuid: string): User => ({ uuid, displayName: null, accountType
 const makeSession = (user: User | null, version: number, isRestoring: boolean): ReturnType<typeof useUser> => ({
   user, points: user ? 200 : null, accessToken: null, isRestoring, restoreError: null,
   sessionExpired: false, sessionVersion: version, subtitlesEnabled: true, preferredSubtitleLanguage: 'ko', autoplayNext: false,
-  setUser: jest.fn(), setPoints: jest.fn(), login: jest.fn(), logout: jest.fn(),
+  setUser: jest.fn(), setPoints: jest.fn(), login: jest.fn(), socialLogin: jest.fn(), logout: jest.fn(),
   dismissSessionExpired: jest.fn(), isCurrentSession: (candidate: number) => candidate === version,
   setSubtitlesEnabled: jest.fn(), setPreferredSubtitleLanguage: jest.fn(), setAutoplayNext: jest.fn(),
 });

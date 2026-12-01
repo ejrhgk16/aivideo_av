@@ -19,6 +19,11 @@ npm --prefix back run start:dev
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `WEB_CORS_ORIGINS` | 운영 값 입력. 키 생성·교체와 쿠키·origin 조건은 [인증 문서](../_docs/api/00-overview/authentication.md) 참고 |
 | `AWS_REGION`, `S3_BUCKET` | 이미지 URL·개발 영상 서명 설정 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | 개발 액세스 키 사용 시 `.env.development`에 설정. SDK 기본 자격 증명 체인 사용 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google 로그인. 비우면 개발 환경에서는 가짜 제공자. [소셜 로그인 설정](#소셜-로그인-설정) |
+| `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` | 카카오 로그인. Client Secret은 콘솔에서 활성화했을 때만 |
+| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 로그인 |
+| `SOCIAL_REDIRECT_URIS` | 허용 redirect URI 쉼표 목록. 미설정 시 개발은 `http://localhost:8081/auth/callback,http://localhost:3000/auth/social/callback`, 운영은 빈 목록 |
+| `SOCIAL_NATIVE_RETURN_URI` | 네이티브 중계 후 앱으로 돌아갈 주소. 기본 `aivideo-av://auth/callback` |
 
 운영 실행·마이그레이션 전 PowerShell에서 `$env:NODE_ENV = 'production'`을 설정하고 `.env.production`의 실제 값을 채운다.
 
@@ -27,6 +32,60 @@ npm --prefix back run start:dev
 이미지 키는 `src/content/mediaStorage.ts`로 생성하고 public ACL 없이 업로드한다. 허용 패턴은 `dramas/*/images/*/*.webp`, `dramas/*/episodes/*/images/*.webp`, `genres/*/images/*.webp`다. 로컬 이미지 API는 없다.
 
 DB 저장·비교와 API 전달은 UTC다. 세션 시간대·드라이버·기존 기본값 확인은 [DB 시간 규칙](../_docs/AI_DRAMA_data_model/00-overview/common-rules.md#시간-저장비교-기준)을 따른다.
+
+## 소셜 로그인 설정
+
+Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다. 계약은 [소셜 로그인 API](../_docs/api/01-identity/social-login.md)를 따른다. 제공자 키는 백엔드 환경 파일에만 넣고 프론트(`EXPO_PUBLIC_*`)에는 넣지 않는다. 요청 범위는 제공자 사용자 ID와 선택 닉네임뿐이며 이메일은 받지 않는다.
+
+### 키 없이 개발하기
+
+`NODE_ENV=development`이고 제공자 키가 비어 있으면 그 제공자는 개발용 가짜 제공자로 동작한다. 버튼을 누르면 백엔드의 `/auth/social/dev/authorize` 화면이 열리고, 테스트 사용자 ID(예: `tester1`)를 넣고 "로그인"하면 실제 흐름과 같이 앱으로 돌아온다. 같은 ID는 같은 계정이고 새 ID는 새 회원(첫 이용 설정부터)이다. "취소"는 제공자 취소(`access_denied`)를 흉내 낸다. 키를 채운 제공자는 가짜 화면을 쓰지 않으며, 운영에서 키가 없으면 503이다.
+
+1. 백엔드·프론트를 평소대로 실행하고 `http://localhost:8081/auth/login`을 연다.
+2. 원하는 제공자 버튼 → 개발용 로그인 화면에서 ID 입력 → 로그인.
+3. 새 ID면 약관 동의·생년월일 입력 후 홈, 같은 ID로 다시 로그인하면 바로 홈으로 간다.
+
+### Redirect URI
+
+제공자에 등록하는 주소는 모두 http(s)다. 제공자들이 앱 스킴(`aivideo-av://`)을 redirect URI로 받지 않기 때문에, 네이티브는 백엔드 중계 주소 `{API 주소}/auth/social/callback`을 등록하고 백엔드가 앱 스킴으로 다시 보낸다.
+
+| 용도 | 개발 값 | 운영 값 |
+| --- | --- | --- |
+| 웹 | `http://localhost:8081/auth/callback` | `https://{웹 도메인}/auth/callback` |
+| 네이티브(백엔드 중계) | `http://localhost:3000/auth/social/callback` | `https://{API 도메인}/auth/social/callback` |
+| 앱으로 돌아갈 주소(`SOCIAL_NATIVE_RETURN_URI`) | `aivideo-av://auth/callback`. Expo Go는 `exp://{LAN IP}:8081/--/auth/callback` | `aivideo-av://auth/callback` |
+
+세 제공자 모두에 웹·네이티브 두 주소를 등록하고, 같은 값을 쉼표로 `SOCIAL_REDIRECT_URIS`에 넣는다. 미설정 시 개발 기본값은 위 개발 값 두 개, 운영 기본값은 빈 목록(모두 거절)이다. 실제 기기에서 `localhost` 대신 LAN IP를 쓰면 그 주소도 등록해야 한다. Google은 `localhost`가 아닌 http 주소를 받지 않으므로 기기 테스트에는 https 터널 주소가 필요하다.
+
+### Google Cloud Console
+
+1. [Google Cloud Console](https://console.cloud.google.com/)에서 프로젝트를 만들거나 고른다.
+2. "API 및 서비스 → OAuth 동의 화면(Google 인증 플랫폼)"에서 사용자 유형 **외부**, 앱 이름·지원 이메일을 넣는다. 범위는 `openid`, `profile`만 추가한다(민감 범위 아님). 게시 전 "테스트" 상태에서는 등록한 테스트 사용자만 로그인할 수 있다.
+3. "사용자 인증 정보 → 사용자 인증 정보 만들기 → OAuth 클라이언트 ID"에서 애플리케이션 유형 **웹 애플리케이션**을 고른다.
+4. "승인된 리디렉션 URI"에 위 웹·네이티브 주소를 넣는다. 자바스크립트 원본은 필요 없다(코드 교환은 서버가 한다).
+5. 발급된 클라이언트 ID·보안 비밀을 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`에 넣는다. 두 값이 모두 있어야 실제 Google을 쓴다.
+
+### Kakao Developers
+
+1. [Kakao Developers](https://developers.kakao.com/) → 내 애플리케이션 → 애플리케이션 추가하기.
+2. 앱 키의 **REST API 키**를 `KAKAO_REST_API_KEY`에 넣는다.
+3. 플랫폼 → Web 플랫폼 등록에 `http://localhost:8081`(운영 웹 도메인)을 넣는다.
+4. 카카오 로그인 → 활성화 설정 **ON**, Redirect URI에 위 웹·네이티브 주소를 등록한다.
+5. 카카오 로그인 → 동의항목에서 **닉네임**만 "선택 동의"로 설정한다. 이메일 등 다른 항목은 켜지 않는다.
+6. 보안(카카오 로그인 → 보안) → Client Secret 코드를 생성하고 활성화한 뒤 `KAKAO_CLIENT_SECRET`에 넣는다(권장. 비활성화 상태면 비워 둔다).
+7. PKCE: 인가 요청에 `code_challenge`(S256)와 토큰 요청에 `code_verifier`를 보낸다. 카카오 공식 REST 문서에는 PKCE 파라미터가 따로 나와 있지 않고 데브톡 답변으로만 지원이 확인되므로, 실제 키로 처음 로그인할 때 토큰 교환이 되는지 확인한다.
+
+### Naver Developers
+
+1. [NAVER Developers](https://developers.naver.com/apps/) → Application → 애플리케이션 등록.
+2. 사용 API **네이버 로그인**, 제공 정보는 **별명**만 "추가"(선택)로 고른다. 이메일·이름 등은 고르지 않는다.
+3. 로그인 오픈 API 서비스 환경 **PC 웹**: 서비스 URL `http://localhost:8081`(운영 웹 도메인), 네이버 로그인 Callback URL에 위 웹·네이티브 주소를 넣는다(최대 5개).
+4. Client ID·Client Secret을 `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`에 넣는다. 두 값이 모두 있어야 실제 네이버를 쓴다.
+5. 검수 전 "개발 중" 상태에서는 멤버관리에 등록한 아이디만 로그인할 수 있다. 출시 전 검수를 요청한다. 네이버는 PKCE를 지원하지 않아 `state`를 토큰 요청에도 보낸다.
+
+### 확인
+
+키를 넣고 백엔드를 다시 시작한 뒤 `/auth/login`에서 버튼을 누르면 가짜 화면 대신 제공자 로그인 화면이 열려야 한다. 오류 코드는 [소셜 로그인 오류](../_docs/api/01-identity/social-login.md#오류)를 본다. DB에는 `user_social_accounts`(제공자·제공자 사용자 ID)와 첫 이용 설정 후 `user_terms_agreements`, `users.birth_date`·`onboarding_completed_at`이 생긴다. 마이그레이션은 `AddSocialLoginOnboarding20261201000000`이다.
 
 ## Seed·마이그레이션
 

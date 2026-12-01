@@ -6,6 +6,10 @@ import { renderRouter } from 'expo-router/testing-library';
 import AuthLoginRoute from '@/app/auth/login';
 import AuthOnboardingRoute from '@/app/auth/onboarding';
 import * as refreshTokenStorage from '@/common/storage/refreshTokenStorage';
+import { ApiError } from '@/common/http/api';
+import { SocialLoginCancelledError } from '@/features/auth/socialLogin';
+import { beginSocialLogin } from '@/features/auth/socialLoginFlow';
+import { completeOnboarding } from '@/features/auth/onboarding';
 
 jest.mock('@expo/vector-icons/FontAwesome', () => {
   const { Text: MockText } = require('react-native');
@@ -28,7 +32,7 @@ jest.mock('@/features/user/UserProvider', () => {
     autoplayNext: false,
     setUser: jest.fn(),
     setPoints: jest.fn(),
-    login: jest.fn(),
+    login: jest.fn(), socialLogin: jest.fn(),
     logout: jest.fn(),
     dismissSessionExpired: jest.fn(),
     isCurrentSession: jest.fn(() => true),
@@ -39,6 +43,15 @@ jest.mock('@/features/user/UserProvider', () => {
   return { useUser: jest.fn(() => context), __authTestContext: context };
 });
 
+jest.mock('@/features/auth/socialLoginFlow', () => ({
+  beginSocialLogin: jest.fn(),
+  takePendingSocialLogin: jest.fn(() => null),
+}));
+
+jest.mock('@/features/auth/onboarding', () => ({
+  completeOnboarding: jest.fn(async (birthDate: string) => ({ birthDate, onboardingCompletedAt: '2026-11-13T03:00:00.000Z' })),
+}));
+
 jest.mock('@/common/storage/refreshTokenStorage', () => ({
   readRefreshToken: jest.fn(async () => null),
   writeRefreshToken: jest.fn(async () => undefined),
@@ -48,8 +61,15 @@ jest.mock('@/common/storage/refreshTokenStorage', () => ({
 const FIXED_NOW = new Date('2026-11-13T03:00:00.000Z');
 const authTestContext = jest.requireMock('@/features/user/UserProvider').__authTestContext as {
   login: jest.Mock;
+  socialLogin: jest.Mock;
   setUser: jest.Mock;
 };
+const mockBegin = beginSocialLogin as jest.MockedFunction<typeof beginSocialLogin>;
+const mockCompleteOnboarding = completeOnboarding as jest.MockedFunction<typeof completeOnboarding>;
+const socialSession = (onboardingRequired: boolean) => ({
+  uuid: 'member-uuid', displayName: null, accountType: 'MEMBER' as const, availablePoints: 0,
+  accessToken: 'access', expiresIn: 900, onboardingRequired,
+});
 let originalFetch: typeof fetch;
 let mockFetch: jest.MockedFunction<typeof fetch>;
 
@@ -120,7 +140,7 @@ function expectNoAuthOrStorageSideEffects() {
   expect(refreshTokenStorage.removeRefreshToken).not.toHaveBeenCalled();
 }
 
-describe('소셜 로그인 화면 시안', () => {
+describe('소셜 로그인 화면', () => {
   test('별도 회원가입 없이 Google·카카오·네이버 로그인을 표시한다', () => {
     renderAuth('/auth/login');
     expect(screen.getByText('로그인하고 시작하기')).toBeOnTheScreen();
@@ -128,22 +148,59 @@ describe('소셜 로그인 화면 시안', () => {
       .toEqual(['Google로 로그인', '카카오로 로그인', '네이버로 로그인']);
     expect(screen.queryByRole('button', { name: 'Apple로 로그인' })).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: '회원가입' })).not.toBeOnTheScreen();
-    expect(screen.queryByRole('link', { name: '처음이라면 시작하기' })).not.toBeOnTheScreen();
-    expect(screen.getByText('시안 화면이에요. 실제 로그인은 연결 전이에요.')).toBeOnTheScreen();
+    expect(screen.queryByText('시안 화면이에요. 실제 로그인은 연결 전이에요.')).not.toBeOnTheScreen();
+    expect(mockBegin).not.toHaveBeenCalled();
     expectNoAuthOrStorageSideEffects();
   });
 
-  test.each(['Google', '카카오', '네이버'] as const)('%s 선택 후 첫 이용 약관으로 이동한다', async provider => {
+  test.each([
+    ['Google', 'google'],
+    ['카카오', 'kakao'],
+    ['네이버', 'naver'],
+  ] as const)('%s 신규 사용자는 제공자 로그인 후 첫 이용 설정으로 간다', async (name, key) => {
+    mockBegin.mockResolvedValueOnce(socialSession(true));
     const user = createUser();
     const view = renderAuth('/auth/login');
-    await user.press(screen.getByRole('button', { name: `${provider}로 로그인` }));
+    await user.press(screen.getByRole('button', { name: `${name}로 로그인` }));
     expect(await screen.findByRole('header', { name: '약관에 동의해 주세요' })).toBeOnTheScreen();
     expect(view.getPathname()).toBe('/auth/onboarding');
-    expect(screen.queryByRole('link', { name: '이미 계정이 있나요? 로그인' })).not.toBeOnTheScreen();
-    expectNoAuthOrStorageSideEffects();
-    await user.press(screen.getByRole('button', { name: '이전' }));
-    expect(await screen.findByRole('button', { name: 'Google로 로그인' })).toBeOnTheScreen();
+    expect(mockBegin).toHaveBeenCalledWith(key, authTestContext.socialLogin);
+  });
+
+  test('첫 이용 설정을 마친 사용자는 바로 홈으로 간다', async () => {
+    mockBegin.mockResolvedValueOnce(socialSession(false));
+    const user = createUser();
+    const view = renderAuth('/auth/login');
+    await user.press(screen.getByRole('button', { name: '카카오로 로그인' }));
+    expect(await screen.findByText('홈 화면')).toBeOnTheScreen();
+    expect(view.getPathname()).toBe('/');
+  });
+
+  test('진행 중에는 다른 제공자를 누를 수 없고 웹 이동 중에는 화면에 머문다', async () => {
+    mockBegin.mockReturnValueOnce(new Promise(() => undefined));
+    const user = createUser();
+    const view = renderAuth('/auth/login');
+    await user.press(screen.getByRole('button', { name: 'Google로 로그인' }));
+    expect(screen.getByRole('button', { name: 'Google로 로그인' })).toBeBusy();
+    expect(screen.getByRole('button', { name: '네이버로 로그인' })).toBeDisabled();
+    await user.press(screen.getByRole('button', { name: '네이버로 로그인' }));
+    expect(mockBegin).toHaveBeenCalledTimes(1);
     expect(view.getPathname()).toBe('/auth/login');
+  });
+
+  test('취소와 서버 오류를 안내하고 다시 시도할 수 있다', async () => {
+    mockBegin.mockRejectedValueOnce(new SocialLoginCancelledError())
+      .mockRejectedValueOnce(new ApiError(401, 'AUTH_SOCIAL_LOGIN_FAILED'))
+      .mockRejectedValueOnce(new ApiError(403, 'AUTH_ACCOUNT_UNAVAILABLE'));
+    const user = createUser();
+    renderAuth('/auth/login');
+    await user.press(screen.getByRole('button', { name: 'Google로 로그인' }));
+    expect(await screen.findByText('로그인을 취소했어요.')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Google로 로그인' }));
+    expect(await screen.findByText('로그인하지 못했어요. 다시 시도해 주세요.')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: '네이버로 로그인' }));
+    expect(await screen.findByText('이용이 제한된 계정이에요.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Google로 로그인' })).toBeEnabled();
   });
 
   test('닫기는 이전 화면으로 돌아가고 직접 진입한 나중에 하기는 홈으로 간다', async () => {
@@ -169,7 +226,31 @@ describe('소셜 로그인 화면 시안', () => {
   });
 });
 
-describe('첫 이용 설정 시안', () => {
+describe('첫 이용 설정', () => {
+  test('저장에 실패하면 2단계에 머물며 안내하고 다시 보낼 수 있다', async () => {
+    mockCompleteOnboarding.mockRejectedValueOnce(new ApiError(409, 'USER_ONBOARDING_ALREADY_COMPLETED'));
+    const user = createUser();
+    renderAuth('/auth/onboarding');
+    await agreeAll(user);
+    await enterBirth(user, '2000', '01', '31');
+    await user.press(screen.getByRole('button', { name: '다음' }));
+    expect(await screen.findByText('이미 첫 이용 설정을 마쳤어요.')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: '생년월일을 입력해 주세요' })).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: '다음' }));
+    expect(await screen.findByRole('header', { name: '시작할 준비가 됐어요' })).toBeOnTheScreen();
+    expect(mockCompleteOnboarding).toHaveBeenCalledTimes(2);
+  });
+
+  test('잘못된 날짜는 서버로 보내지 않는다', async () => {
+    const user = createUser();
+    renderAuth('/auth/onboarding');
+    await agreeAll(user);
+    await enterBirth(user, '2011', '02', '29');
+    await user.press(screen.getByRole('button', { name: '다음' }));
+    expect(mockCompleteOnboarding).not.toHaveBeenCalled();
+  });
+
+
   test('필수 약관 두 개가 모두 선택되어야 다음 단계로 갈 수 있다', async () => {
     const user = createUser();
     renderAuth('/auth/onboarding');
@@ -258,14 +339,13 @@ describe('첫 이용 설정 시안', () => {
 
   test('만 14세 생일 당일은 시작 단계로 넘어가고 홈으로 완료한다', async () => {
     const user = createUser();
-    const view = renderAuth('/auth/login');
-    await user.press(screen.getByRole('button', { name: 'Google로 로그인' }));
-    expect(await screen.findByRole('header', { name: '약관에 동의해 주세요' })).toBeOnTheScreen();
+    const view = renderAuth('/auth/onboarding');
     await agreeAll(user);
     await enterBirth(user, '2012', '11', '13');
     expect(screen.getByText('2012년 11월 13일로 입력했어요. 다음을 누르면 바꾸기 어려워요.')).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: '다음' }));
-    expect(screen.getByRole('header', { name: '시작할 준비가 됐어요' })).toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: '시작할 준비가 됐어요' })).toBeOnTheScreen();
+    expect(mockCompleteOnboarding).toHaveBeenCalledWith('2012-11-13');
     expect(screen.getByText('3/3')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: '이전' })).not.toBeOnTheScreen();
     expect(screen.queryByRole('link', { name: '이미 계정이 있나요? 로그인' })).not.toBeOnTheScreen();
@@ -283,7 +363,8 @@ describe('첫 이용 설정 시안', () => {
     await agreeAll(user);
     await enterBirth(user, '2012', '11', '14');
     await user.press(screen.getByRole('button', { name: '다음' }));
-    expect(screen.getByRole('header', { name: '보호자 동의가 필요해요' })).toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: '보호자 동의가 필요해요' })).toBeOnTheScreen();
+    expect(mockCompleteOnboarding).toHaveBeenCalledWith('2012-11-14');
     for (const item of ['무료 회차 보기', '찜하기', '시청 기록 저장', '포인트 충전', '포인트로 회차 열기', '광고 보고 포인트 받기']) {
       expect(screen.getByText(item)).toBeOnTheScreen();
     }
