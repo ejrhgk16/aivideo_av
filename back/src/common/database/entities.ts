@@ -9,6 +9,8 @@ import {
   RefreshToken,
   User,
   UserPreference,
+  UserSocialAccount,
+  UserTermsAgreement,
 } from '../../identity/entities/index.js';
 import {
   Drama,
@@ -44,6 +46,8 @@ export const aiDramaEntities = [
   UserPreference,
   AuthSession,
   RefreshToken,
+  UserSocialAccount,
+  UserTermsAgreement,
   ProductionCompany,
   Drama,
   Genre,

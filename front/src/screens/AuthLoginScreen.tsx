@@ -1,9 +1,13 @@
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useRouter } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 import { AppText, Button, Icon, Page, Peeka } from '@/components/ui';
-import { AuthNotice } from '@/components/authUi';
+import { getErrorMessage } from '@/common/http/errorMessages';
 import { createThemedStyles, useColorSchemeName, type ColorSchemeName } from '@/common/theme/theme';
+import { SocialLoginCancelledError, type SocialProviderKey } from '@/features/auth/socialLogin';
+import { beginSocialLogin } from '@/features/auth/socialLoginFlow';
+import { useUser } from '@/features/user/UserProvider';
 
 // 소셜 로그인 버튼은 각 서비스의 브랜드 색을 그대로 쓴다(앱 토큰 밖의 예외). Google은 화면 모드에 맞는 버튼을 쓴다.
 const brand = {
@@ -28,7 +32,27 @@ export function AuthLoginScreen(): React.JSX.Element {
   const styles = useStyles();
   const providers = providerList(useColorSchemeName());
   const router = useRouter();
+  const { socialLogin } = useUser();
+  const [pending, setPending] = useState<SocialProviderKey | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
   const leave = () => router.canGoBack() ? router.back() : router.replace('/');
+
+  const start = async (provider: SocialProviderKey) => {
+    if (pending !== null) return;
+    setPending(provider);
+    setError(null);
+    try {
+      const result = await beginSocialLogin(provider, socialLogin);
+      if (result === 'redirecting' || !mounted.current) return;
+      router.replace(result.onboardingRequired ? '/auth/onboarding' : '/');
+    } catch (reason) {
+      if (!mounted.current) return;
+      setError(reason instanceof SocialLoginCancelledError ? '로그인을 취소했어요.' : getErrorMessage(reason));
+    }
+    if (mounted.current) setPending(null);
+  };
 
   return <Page contentStyle={styles.page}>
     <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={leave} style={styles.close}>
@@ -41,18 +65,18 @@ export function AuthLoginScreen(): React.JSX.Element {
     </View>
     <View style={styles.actions}>
       {providers.map((provider) => <View key={provider.key} style={styles.providerItem}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${provider.name}로 로그인`} onPress={() => router.push('/auth/onboarding')}
-          style={({ pressed }) => [styles.provider, provider.style, pressed && styles.pressed]}>
-          <View style={styles.providerIcon}>{provider.icon}</View>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${provider.name}로 로그인`} onPress={() => void start(provider.key)}
+          disabled={pending !== null} accessibilityState={{ disabled: pending !== null, busy: pending === provider.key }}
+          style={({ pressed }) => [styles.provider, provider.style, (pressed || (pending !== null && pending !== provider.key)) && styles.pressed]}>
+          <View style={styles.providerIcon}>{pending === provider.key ? <ActivityIndicator size="small" color={provider.labelColor} /> : provider.icon}</View>
           <AppText weight="semibold" style={[styles.providerLabel, { color: provider.labelColor }]}>{provider.name}로 로그인</AppText>
         </Pressable>
-        {provider.key === 'kakao' ? <AppText style={styles.providerNote}>카카오 로그인은 도입을 검토 중이에요.</AppText> : null}
       </View>)}
+      {error !== null ? <AppText accessibilityLiveRegion="polite" style={styles.error}>{error}</AppText> : null}
       <Button label="나중에 할게요" variant="ghost" onPress={leave} />
     </View>
     <View style={styles.footer}>
       <AppText style={styles.providerNote}>처음 이용하시면 약관 동의와 생년월일 확인을 진행해요.</AppText>
-      <AuthNotice text="시안 화면이에요. 실제 로그인은 연결 전이에요." />
     </View>
   </Page>;
 }
@@ -72,5 +96,6 @@ const useStyles = createThemedStyles((colors) => ({
   providerIcon: { position: 'absolute', left: 18, width: 24, alignItems: 'center' },
   providerLabel: { fontSize: 16 },
   providerNote: { color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   footer: { gap: 6 },
 }));

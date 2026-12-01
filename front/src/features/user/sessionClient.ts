@@ -2,6 +2,12 @@ import { ApiError, createApiClient, SessionChangedError, type ApiSession } from 
 import type { LoginInput, LoginResponse, RefreshTransport } from './login';
 import { login as requestLogin } from './login';
 import { createSessionQueue, logoutSession, restoreSession, storeLoginResponse, type RefreshTokenStorage } from './session';
+import {
+  requestSocialLogin,
+  type SocialLoginInput,
+  type SocialLoginResponse,
+  type SocialProviderKey,
+} from '../auth/socialLogin';
 
 export type User = {
   uuid: string;
@@ -25,6 +31,7 @@ type SessionClientOptions = {
   fetcher?: typeof fetch;
   refreshTransport?: RefreshTransport;
   loginRequest?: (input: LoginInput, fetcher?: typeof fetch, transport?: RefreshTransport) => Promise<LoginResponse>;
+  socialLoginRequest?: typeof requestSocialLogin;
 };
 
 function userSession(response: LoginResponse): Pick<UserSessionState, 'user' | 'points' | 'accessToken'> {
@@ -32,7 +39,7 @@ function userSession(response: LoginResponse): Pick<UserSessionState, 'user' | '
   return { user: { uuid, displayName, accountType }, points: availablePoints, accessToken };
 }
 
-export function createSessionClient({ baseUrl, storage, fetcher = fetch, refreshTransport = 'body', loginRequest = requestLogin }: SessionClientOptions) {
+export function createSessionClient({ baseUrl, storage, fetcher = fetch, refreshTransport = 'body', loginRequest = requestLogin, socialLoginRequest = requestSocialLogin }: SessionClientOptions) {
   const queue = createSessionQueue();
   const listeners = new Set<() => void>();
   const state: UserSessionState = {
@@ -155,13 +162,13 @@ export function createSessionClient({ baseUrl, storage, fetcher = fetch, refresh
 
   const api = createApiClient({ baseUrl, fetcher, session });
 
-  function login(input: LoginInput): Promise<LoginResponse> {
+  function startSession<T extends LoginResponse>(request: () => Promise<T>): Promise<T> {
     state.version += 1;
     patch({ user: null, points: null, accessToken: null, restoreError: null });
     const version = state.version;
     automaticRefreshBlocked = false;
     return queue.enqueue(async () => {
-      const response = await loginRequest(input, fetcher, refreshTransport);
+      const response = await request();
       await storeLoginResponse(response, storage, refreshTransport);
       if (state.version === version) {
         currentUserSession(response);
@@ -169,6 +176,14 @@ export function createSessionClient({ baseUrl, storage, fetcher = fetch, refresh
       }
       return response;
     });
+  }
+
+  function login(input: LoginInput): Promise<LoginResponse> {
+    return startSession(() => loginRequest(input, fetcher, refreshTransport));
+  }
+
+  function socialLogin(provider: SocialProviderKey, input: SocialLoginInput): Promise<SocialLoginResponse> {
+    return startSession(() => socialLoginRequest(provider, input, fetcher, refreshTransport));
   }
 
   function logout(): Promise<void> {
@@ -187,6 +202,7 @@ export function createSessionClient({ baseUrl, storage, fetcher = fetch, refresh
     apiRequest: api.request,
     initialize,
     login,
+    socialLogin,
     logout,
     getSessionState,
     getUserSessionState: (): UserSessionState => ({ ...state }),

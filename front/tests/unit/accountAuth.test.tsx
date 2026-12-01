@@ -26,7 +26,7 @@ function renderAccount(accountType: 'GUEST' | 'MEMBER' | 'OPERATOR' | 'PARTNER' 
     autoplayNext: false,
     setUser: jest.fn(),
     setPoints: jest.fn(),
-    login: jest.fn(),
+    login: jest.fn(), socialLogin: jest.fn(),
     logout: jest.fn(),
     dismissSessionExpired: jest.fn(),
     isCurrentSession: () => true,

@@ -77,3 +77,51 @@ export class EpisodeAccessDeniedException extends BaseException {
     super(ErrorCodeEnum.EpisodeAccessDenied, 'EpisodeAccessDenied', HttpStatus.FORBIDDEN);
   }
 }
+
+export class InvalidSocialLoginInputException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.InvalidSocialLoginInput, 'InvalidSocialLoginInput', HttpStatus.BAD_REQUEST);
+  }
+}
+
+export class InvalidSocialStateException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.InvalidSocialState, 'InvalidSocialState', HttpStatus.BAD_REQUEST);
+  }
+}
+
+export class SocialLoginFailedException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.SocialLoginFailed, 'SocialLoginFailed', HttpStatus.UNAUTHORIZED);
+  }
+}
+
+export class SocialProviderUnavailableException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.SocialProviderUnavailable, 'SocialProviderUnavailable', HttpStatus.SERVICE_UNAVAILABLE);
+  }
+}
+
+export class SocialProviderErrorException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.SocialProviderError, 'SocialProviderError', HttpStatus.BAD_GATEWAY);
+  }
+}
+
+export class AccountUnavailableException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.AccountUnavailable, 'AccountUnavailable', HttpStatus.FORBIDDEN);
+  }
+}
+
+export class InvalidOnboardingInputException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.InvalidOnboardingInput, 'InvalidOnboardingInput', HttpStatus.BAD_REQUEST);
+  }
+}
+
+export class OnboardingAlreadyCompletedException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.OnboardingAlreadyCompleted, 'OnboardingAlreadyCompleted', HttpStatus.CONFLICT);
+  }
+}

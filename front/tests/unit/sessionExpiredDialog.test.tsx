@@ -46,7 +46,7 @@ test('root layout displays one expiration notice, dismisses from system close an
     autoplayNext: false,
     setUser: jest.fn(),
     setPoints: jest.fn(),
-    login: jest.fn(),
+    login: jest.fn(), socialLogin: jest.fn(),
     logout: jest.fn(),
     dismissSessionExpired,
     isCurrentSession: (version) => version === 1,

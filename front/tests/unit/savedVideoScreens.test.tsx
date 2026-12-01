@@ -47,7 +47,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
     user: member, points: 120, accessToken: 'access-test', isRestoring: false,
     restoreError: null, sessionExpired: false, sessionVersion: 1,
     subtitlesEnabled: true, preferredSubtitleLanguage: 'ko', autoplayNext: false, setUser: jest.fn(), setPoints: jest.fn(),
-    login: jest.fn(), logout: jest.fn(), dismissSessionExpired: jest.fn(),
+    login: jest.fn(), socialLogin: jest.fn(), logout: jest.fn(), dismissSessionExpired: jest.fn(),
     isCurrentSession: (version) => version === 1,
     setSubtitlesEnabled: jest.fn(), setPreferredSubtitleLanguage: jest.fn(), setAutoplayNext: jest.fn(), ...overrides,
   };

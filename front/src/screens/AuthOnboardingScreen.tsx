@@ -5,7 +5,9 @@ import { AppText, Button, Icon, Page } from '@/components/ui';
 import { AuthNotice, AuthStatus, keepAll } from '@/components/authUi';
 import { typography } from '@/common/theme/tokens';
 import { createThemedStyles, useColors } from '@/common/theme/theme';
+import { getErrorMessage } from '@/common/http/errorMessages';
 import { checkBirthDate, GUARDIAN_CONSENT_AGE, kstToday } from '@/features/auth/authAge';
+import { completeOnboarding } from '@/features/auth/onboarding';
 
 type ConsentKey = 'terms' | 'privacy';
 type Consent = { key: ConsentKey; label: string; body: string[] };
@@ -46,6 +48,8 @@ export function AuthOnboardingScreen(): React.JSX.Element {
   const [birth, setBirth] = useState({ year: '', month: '', day: '' });
   const [attempted, setAttempted] = useState(false);
   const [guardianRequested, setGuardianRequested] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const monthInput = useRef<TextInput>(null);
   const dayInput = useRef<TextInput>(null);
 
@@ -62,9 +66,19 @@ export function AuthOnboardingScreen(): React.JSX.Element {
     setBirth((previous) => ({ ...previous, [part]: digits }));
     if (digits.length === length) next?.focus();
   };
-  const submitBirth = () => {
+  const submitBirth = async () => {
     setAttempted(true);
-    if (check.ok) setStep(3);
+    if (!check.ok || submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      await completeOnboarding(`${birth.year}-${birth.month}-${birth.day}`);
+      setStep(3);
+    } catch (reason) {
+      setSubmitError(getErrorMessage(reason));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   useFocusEffect(useCallback(() => {
@@ -130,16 +144,16 @@ export function AuthOnboardingScreen(): React.JSX.Element {
             keyboardType="number-pad" maxLength={field.length}
             returnKeyType={field.part === 'day' ? 'done' : 'next'} blurOnSubmit={field.part === 'day'}
             onChangeText={(value) => setPart(field.part, value, field.length, 'next' in field ? field.next.current : null)}
-            onSubmitEditing={() => 'next' in field ? field.next.current?.focus() : submitBirth()}
+            onSubmitEditing={() => 'next' in field ? field.next.current?.focus() : void submitBirth()}
             style={[styles.input, error && styles.inputError]} />
           <AppText style={styles.unit}>{field.unit}</AppText>
         </View>)}
       </View>
-      <AppText accessibilityLiveRegion="polite" style={error ? styles.error : styles.hint}>
-        {error ?? (check.ok ? `${birth.year}년 ${Number(birth.month)}월 ${Number(birth.day)}일로 입력했어요. 다음을 누르면 바꾸기 어려워요.`
+      <AppText accessibilityLiveRegion="polite" style={error ?? submitError ? styles.error : styles.hint}>
+        {error ?? submitError ?? (check.ok ? `${birth.year}년 ${Number(birth.month)}월 ${Number(birth.day)}일로 입력했어요. 다음을 누르면 바꾸기 어려워요.`
           : '예: 2008년 5월 12일 → 2008 / 5 / 12')}
       </AppText>
-      <Button label="다음" disabled={!birthFilled} onPress={submitBirth} />
+      <Button label="다음" disabled={!birthFilled || submitting} onPress={() => void submitBirth()} />
     </View> : null}
 
     {step === 3 && !minor ? <View style={styles.section}>
@@ -167,7 +181,7 @@ export function AuthOnboardingScreen(): React.JSX.Element {
     </View> : null}
 
     <View style={styles.footer}>
-      <AuthNotice text="시안 화면이에요. 입력한 내용은 저장되거나 전송되지 않아요." />
+      <AuthNotice text="약관은 확정 전 문서예요. 보호자 동의 요청은 아직 보내지 않아요." />
     </View>
 
     <Modal visible={!!viewing} transparent animationType="fade" onRequestClose={() => setViewing(null)}>

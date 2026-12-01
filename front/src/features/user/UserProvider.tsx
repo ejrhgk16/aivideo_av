@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { Platform } from 'react-native';
 import { readRefreshToken, removeRefreshToken, writeRefreshToken } from '@/common/storage/refreshTokenStorage';
 import type { LoginInput, LoginResponse } from './login';
+import type { SocialLogin } from '../auth/socialLogin';
 import { configureSessionClient, type User, type UserSessionState } from './sessionClient';
 
 export type { User } from './sessionClient';
@@ -21,6 +22,7 @@ type UserContextValue = Omit<UserSessionState, 'version'> & {
   setUser: (user: User | null, points?: number | null) => void;
   setPoints: (points: number) => void;
   login: (input: LoginInput) => Promise<LoginResponse>;
+  socialLogin: SocialLogin;
   logout: () => Promise<void>;
   dismissSessionExpired: () => void;
   isCurrentSession: (version: number) => boolean;
@@ -47,6 +49,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const setUser = useCallback((user: User | null, points: number | null = null) => sessionClient.setUser(user, points), []);
   const setPoints = useCallback((points: number) => sessionClient.setPoints(points), []);
   const login = useCallback((input: LoginInput) => sessionClient.login(input), []);
+  const socialLogin = useCallback<SocialLogin>((provider, input) => sessionClient.socialLogin(provider, input), []);
   const logout = useCallback(() => sessionClient.logout(), []);
   const dismissSessionExpired = useCallback(() => sessionClient.dismissSessionExpired(), []);
   const isCurrentSession = useCallback((version: number) => sessionClient.isCurrentSession(version), []);
@@ -61,13 +64,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
     setUser,
     setPoints,
     login,
+    socialLogin,
     logout,
     dismissSessionExpired,
     isCurrentSession,
     setSubtitlesEnabled,
     setPreferredSubtitleLanguage,
     setAutoplayNext,
-  }), [session, subtitlesEnabled, preferredSubtitleLanguage, autoplayNext, setUser, setPoints, login, logout, dismissSessionExpired, isCurrentSession]);
+  }), [session, subtitlesEnabled, preferredSubtitleLanguage, autoplayNext, setUser, setPoints, login, socialLogin, logout, dismissSessionExpired, isCurrentSession]);
 
   return <UserContext.Provider value={value}>{children}</UserContext.Provider>;
 }

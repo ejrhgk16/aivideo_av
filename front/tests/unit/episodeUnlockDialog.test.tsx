@@ -40,7 +40,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
     autoplayNext: false,
     setUser: jest.fn(),
     setPoints: jest.fn(),
-    login: jest.fn(),
+    login: jest.fn(), socialLogin: jest.fn(),
     logout: jest.fn(),
     dismissSessionExpired: jest.fn(),
     isCurrentSession: (version) => version === 0,
