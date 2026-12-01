@@ -23,9 +23,10 @@ admin (Next.js) ── SQL ──> shared MySQL <── back (schema owner)
 | `src/features/auth/socialLoginFlow.ts`, `socialLoginFlow.web.ts` | Platform login flow: native `expo-web-browser` auth session via the API bounce; web full-page redirect with the pending attempt in sessionStorage. |
 | `src/features/auth/onboarding.ts` | First-use setup API call and the terms versions shown on screen. |
 | `src/features/drama/resumePoint.ts` | Pure start/resume rule shared by the home hero, the 빼꼼 feed, and the preview player: which episode the primary button opens and its label ("1화 무료로 보기", "8화 이어보기", "9화 보기", "24화 다시 보기"). |
-| `src/screens/AuthLoginScreen.tsx`, `AuthCallbackScreen.tsx`, `AuthOnboardingScreen.tsx` | Google/Kakao/Naver login, the web provider return point (`/auth/callback`), and first-use terms/birth-date setup saved through the API. |
+| `src/screens/AuthLoginScreen.tsx`, `AuthCallbackScreen.tsx`, `AuthOnboardingScreen.tsx` | Google/Kakao/Naver login, the web provider return point (`/auth/callback`), and first-use terms/birth-date setup saved through the API. Login and callback always use the dark poster backdrop (`AuthBackdrop` in `components/authUi.tsx`); the login backdrop shows posters from the first catalog page and stays usable when that request fails. |
 | `assets/` | Static images, icons, fonts, and licenses. |
 | `assets/images/peeka/` | PEEKA mascot images, one file per slot (`logo`, `strip`, `loading`, `loading-egg`, `empty`, `locked`), rendered through `Peeka` in `components/ui.tsx`. |
+| `assets/images/auth/` | Kakao, Naver, and Google brand logos for the login provider buttons (brand colors, not app tokens). |
 | `tests/` | Frontend test suites, shared setup, and test support. |
 | `scripts/test-front.cjs` | Frontend test entry point. |
 | `jest.config.cjs` | Jest/Expo test configuration. |

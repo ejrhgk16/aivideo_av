@@ -24,18 +24,18 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
 }
 
 /** primary는 노른자 노랑 주 버튼이다. 화면마다 가장 중요한 행동 하나에만 쓴다. */
-export function Button({ label, onPress, variant = 'primary', disabled, icon, style }: {
+export function Button({ label, onPress, variant = 'primary', size = 'default', disabled, icon, style }: {
   label: string; onPress: (event: GestureResponderEvent) => void; variant?: 'primary' | 'secondary' | 'ghost';
-  disabled?: boolean; icon?: ReactNode; style?: StyleProp<ViewStyle>;
+  size?: 'default' | 'large'; disabled?: boolean; icon?: ReactNode; style?: StyleProp<ViewStyle>;
 }) {
   const styles = useStyles();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }}
       disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.button, styles[variant], disabled && styles.disabled, pressed && styles.pressed, style]}>
+      style={({ pressed }) => [styles.button, styles[variant], size === 'large' && styles.large, disabled && styles.disabled, pressed && styles.pressed, style]}>
       {icon}
       <AppText weight={variant === 'primary' ? 'bold' : 'semibold'}
-        style={variant === 'primary' ? styles.primaryLabel : styles.secondaryLabel}>{label}</AppText>
+        style={[variant === 'primary' ? styles.primaryLabel : styles.secondaryLabel, size === 'large' && styles.largeLabel]}>{label}</AppText>
     </Pressable>
   );
 }
@@ -119,6 +119,9 @@ const useStyles = createThemedStyles((colors) => ({
   primary: { backgroundColor: colors.yolk },
   secondary: { backgroundColor: colors.elevated, paddingHorizontal: spacing.md },
   ghost: { backgroundColor: 'transparent', paddingHorizontal: spacing.md },
+  // 인증 화면처럼 나이 든 사용자도 쓰는 곳의 큰 버튼(높이 56·글자 18).
+  large: { minHeight: 56 },
+  largeLabel: textSizes.body18,
   primaryLabel: { color: colors.onYolk, ...textSizes.body16 },
   secondaryLabel: { color: colors.text, ...textSizes.label14 },
   disabled: { opacity: 0.45 }, pressed: { opacity: 0.72 },

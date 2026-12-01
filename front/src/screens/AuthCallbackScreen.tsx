@@ -1,9 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { AppText, Button, Page } from '@/components/ui';
+import { AuthBackdrop, AuthWordmark, authDark, keepAll } from '@/components/authUi';
 import { getErrorMessage } from '@/common/http/errorMessages';
-import { createThemedStyles, useColors } from '@/common/theme/theme';
 import { completeSocialCallback, SocialCallbackError, SocialLoginCancelledError } from '@/features/auth/socialLogin';
 import { takePendingSocialLogin } from '@/features/auth/socialLoginFlow';
 import { useUser } from '@/features/user/UserProvider';
@@ -14,8 +14,6 @@ function first(value: string | string[] | undefined): string | undefined {
 
 /** Web return point after the provider. Native results are finished by the login screen's auth session. */
 export function AuthCallbackScreen(): React.JSX.Element {
-  const styles = useStyles();
-  const colors = useColors();
   const router = useRouter();
   const params = useLocalSearchParams<{ code?: string; state?: string; error?: string }>();
   const { socialLogin } = useUser();
@@ -50,19 +48,24 @@ export function AuthCallbackScreen(): React.JSX.Element {
     return () => { active = false; };
   }, [params.code, params.error, params.state, router, socialLogin]);
 
-  return <Page contentStyle={styles.page}>
-    {error === null ? <View style={styles.center}>
-      <ActivityIndicator color={colors.accent} />
-      <AppText accessibilityLiveRegion="polite" style={styles.message}>로그인 중이에요.</AppText>
-    </View> : <View style={styles.center}>
-      <AppText accessibilityLiveRegion="polite" style={styles.message}>{error}</AppText>
-      <Button label="로그인 화면으로" onPress={() => router.replace('/auth/login')} />
-    </View>}
-  </Page>;
+  return <AuthBackdrop posters={[]}>
+    <Page style={styles.transparent} contentStyle={styles.page}>
+      <AuthWordmark />
+      {error === null ? <View style={styles.center}>
+        <ActivityIndicator size="large" color={authDark.lavender} />
+        <AppText weight="semibold" accessibilityLiveRegion="polite" style={[styles.message, keepAll]}>로그인 중이에요.</AppText>
+      </View> : <View style={styles.center}>
+        <AppText weight="semibold" accessibilityLiveRegion="polite" style={[styles.message, keepAll]}>{error}</AppText>
+        <Button label="로그인 화면으로" size="large" onPress={() => router.replace('/auth/login')} style={styles.retry} />
+      </View>}
+    </Page>
+  </AuthBackdrop>;
 }
 
-const useStyles = createThemedStyles((colors) => ({
-  page: { maxWidth: 480, flexGrow: 1, justifyContent: 'center' },
-  center: { alignItems: 'center', gap: 16 },
-  message: { color: colors.text, fontSize: 15, lineHeight: 23, textAlign: 'center' },
-}));
+const styles = StyleSheet.create({
+  transparent: { backgroundColor: 'transparent' },
+  page: { maxWidth: 480, flexGrow: 1, justifyContent: 'center', paddingHorizontal: 20, gap: 40 },
+  center: { alignItems: 'center', gap: 20 },
+  message: { color: authDark.onMedia, fontSize: 18, lineHeight: 27, textAlign: 'center' },
+  retry: { alignSelf: 'stretch' },
+});
