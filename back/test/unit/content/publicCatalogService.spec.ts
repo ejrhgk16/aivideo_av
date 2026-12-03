@@ -243,29 +243,37 @@ describe('PublicCatalogService publication boundaries', () => {
     },
   );
 
-  it('blocks episode and preview playback outside development', async () => {
+  it('signs allowed episode, subtitle, and preview playback in production', async () => {
     vi.stubEnv('NODE_ENV', 'production');
-    const dramas = repository();
+    const episodeQuery = {
+      ...repository().createQueryBuilder(),
+      getRawOne: vi.fn().mockResolvedValue({ storageKey: 'episode.mp4', videoUuid: 'full-video', isSaved: 0,
+        title: 'Episode', episodeNumber: 1, durationMs: 1000, userId: null, pricePoints: 0, entitlementId: null }),
+      getRawMany: vi.fn().mockResolvedValue([{ languageCode: 'ko', format: 'VTT', storageKey: 'ko.vtt' }]),
+    };
+    const previewQuery = {
+      ...repository().createQueryBuilder(),
+      getRawOne: vi.fn().mockResolvedValue({ videoUuid: 'preview-video', storageKey: 'preview.mp4', durationMs: 30000, isSaved: 0 }),
+    };
+    const signer = { createSignedGetUrl: vi.fn(async (key: string) => `https://signed/${key}`) };
     const service = new PublicCatalogService(
-      dramas as never, repository() as never, repository() as never,
-      repository() as never, repository() as never, repository() as never,
-      repository() as never,
+      repository() as never, repository() as never, repository() as never, repository() as never,
+      repository() as never, { ...repository(), createQueryBuilder: vi.fn().mockReturnValue(previewQuery) } as never,
+      { ...repository(), createQueryBuilder: vi.fn().mockReturnValue(episodeQuery) } as never,
+      repository() as never, signer as never,
     );
 
-    await expect(service.getEpisodePlaybackUrl('episode'))
-      .rejects.toBeInstanceOf(NotFoundException);
-    await expect(service.getEpisodePlaybackUrl(
-      'episode',
-      '00000010-0000-4000-8000-000000000001',
-    ))
-      .rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.getEpisodePlaybackUrl('episode')).resolves.toMatchObject({
+      url: 'https://signed/episode.mp4',
+      subtitles: [{ languageCode: 'ko', format: 'VTT', url: 'https://signed/ko.vtt' }],
+    });
     await expect(service.getDramaPreviewPlaybackUrl('drama', 'preview'))
-      .rejects.toBeInstanceOf(NotFoundException);
-    expect(dramas.findOne).not.toHaveBeenCalled();
+      .resolves.toEqual({ url: 'https://signed/preview.mp4', videoUuid: 'preview-video', isSaved: false, durationMs: 30000 });
+    expect(signer.createSignedGetUrl.mock.calls.map(([key]) => key)).toEqual(['episode.mp4', 'ko.vtt', 'preview.mp4']);
   });
 
-  it('distinguishes anonymous paid playback from an authenticated missing entitlement', async () => {
-    vi.stubEnv('NODE_ENV', 'development');
+  it.each(['development', 'production'])('distinguishes anonymous paid playback from an authenticated missing entitlement in %s', async (nodeEnv) => {
+    vi.stubEnv('NODE_ENV', nodeEnv);
     const query = {
       innerJoin: vi.fn().mockReturnThis(),
       leftJoin: vi.fn().mockReturnThis(),
@@ -279,9 +287,10 @@ describe('PublicCatalogService publication boundaries', () => {
         title: 'Episode', episodeNumber: 1, durationMs: 1000, userId: null, pricePoints: 10, entitlementId: null }),
     };
     const episodes = { ...repository(), createQueryBuilder: vi.fn().mockReturnValue(query) };
+    const signer = { createSignedGetUrl: vi.fn() };
     const service = new PublicCatalogService(
       repository() as never, repository() as never, repository() as never, repository() as never,
-      repository() as never, repository() as never, episodes as never,
+      repository() as never, repository() as never, episodes as never, repository() as never, signer as never,
     );
 
     await expect(service.getEpisodePlaybackUrl('episode')).rejects.toBeInstanceOf(InvalidTokenException);
@@ -289,6 +298,7 @@ describe('PublicCatalogService publication boundaries', () => {
       title: 'Episode', episodeNumber: 1, durationMs: 1000, userId: 5, pricePoints: 10, entitlementId: null });
     await expect(service.getEpisodePlaybackUrl('episode', 'user-uuid'))
       .rejects.toBeInstanceOf(EpisodeAccessDeniedException);
+    expect(signer.createSignedGetUrl).not.toHaveBeenCalled();
   });
 });
 

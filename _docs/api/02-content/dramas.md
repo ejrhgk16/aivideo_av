@@ -268,13 +268,13 @@ Authorization 헤더가 있지만 Access JWT가 비어 있거나 잘못됐거나
 - 시청기록은 검증된 Access 사용자와 대표 FULL 영상의 `video_id`를 `user_watch_progress`에 `LEFT JOIN`해서 표시한다. 기록이 없는 회차도 목록에 남고, 다른 사용자의 기록은 노출되지 않는다. 다른 FULL 영상과 프리뷰 기록은 합산하지 않는다.
 - 익명 요청이거나 시청기록이 없으면 `watchProgress`는 `null`이다. 시청기록은 회차 수, 공개 조건, 정렬, `isUnlocked`에 영향을 주지 않는다.
 - `imageUrls`에는 버킷과 리전 설정이 있을 때 공개 이미지의 직접 S3 URL을 제공한다. 이미지가 없으면 `null` 또는 빈 배열이다. 공개 URL은 `dramas/*/images/*/*.webp`, `dramas/*/episodes/*/images/*.webp`, `genres/*/images/*.webp` 키에만 허용한다.
-- 사용자별 구매·해제 여부는 재생 API 접근을 제한하지 않는다. 재생 API의 공개 규칙은 별도 정의를 따른다.
+- 재생 API의 공개·구매 권한 규칙은 [회차 재생 API](../04-playback/episodes.md)를 따른다. 유료 회차 재생에는 entitlement가 필요하다.
 
 ## 프리뷰 재생 API
 
 ### GET /dramas/:dramaId/previews/:videoId/playback
 
-개발 환경에서 공개 작품에 속한 `content_type = DRAMA`, `kind = PREVIEW` 영상의 S3 객체에 대해 3600초 유효한 서명 GET URL을 반환한다. 인증은 선택 사항이며, 인증된 사용자는 자신의 저장 상태를 `isSaved`로 받는다. 프리뷰에는 구매 entitlement가 필요하지 않다. 작품 또는 프리뷰가 없거나 공개 조건을 만족하지 않으면, 또는 개발 환경이 아니면 `404 Not Found`를 반환한다.
+공개 작품에 속한 `content_type = DRAMA`, `kind = PREVIEW` 영상의 비공개 S3 객체에 대해 3600초 유효한 서명 GET URL을 반환한다. 실행 환경(`NODE_ENV`)에 따른 제한은 없다. 인증은 선택 사항이며, 인증된 사용자는 자신의 저장 상태를 `isSaved`로 받는다. 프리뷰에는 구매 entitlement가 필요하지 않다. 작품 또는 프리뷰가 없거나 공개 조건을 만족하지 않으면 `404 Not Found`를 반환한다. 응답은 성공·오류 모두 `Cache-Control: no-store`이고, 서버 S3 설정·자격 증명 문제로 서명할 수 없으면 `HTTP_SERVICE_UNAVAILABLE`(503)이다([회차 재생 API](../04-playback/episodes.md#503-response)와 같음).
 
 성공 응답은 `{ "url": "https://...", "videoUuid": "...", "isSaved": false, "durationMs": 30000 }`이며 URL은 S3의 절대 서명 URL이다. `isSaved`는 인증된 요청 사용자의 저장 상태이며 익명은 `false`다. 이 GET은 선택적 JWT 인증을 사용해 Authorization이 없으면 익명으로 처리하고, 유효하지 않은 Authorization은 401이다. 경로의 `dramaId`는 작품 UUID, `videoId`는 작품 목록·상세 응답의 `previewVideos[].uuid`에서 전달한다.
 

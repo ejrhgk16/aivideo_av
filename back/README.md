@@ -17,8 +17,8 @@ npm --prefix back run start:dev
 | `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | 대상 MySQL 연결 |
 | `DB_SYNCHRONIZE` | 로컬 개발만 `true` 허용·기본값. 마이그레이션 리허설·운영은 `false` |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `WEB_CORS_ORIGINS` | 운영 값 입력. 키 생성·교체와 쿠키·origin 조건은 [인증 문서](../_docs/api/00-overview/authentication.md) 참고 |
-| `AWS_REGION`, `S3_BUCKET` | 이미지 URL·개발 영상 서명 설정 |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | 개발 액세스 키 사용 시 `.env.development`에 설정. SDK 기본 자격 증명 체인 사용 |
+| `AWS_REGION`, `S3_BUCKET` | 이미지 URL·영상/자막 서명 설정. 운영에도 필수이며 없으면 재생 API가 503 |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | 액세스 키 사용 시 해당 환경 파일에 설정. 비우면 SDK 기본 자격 증명 체인(IAM 역할 등) 사용. 자격 증명은 대상 버킷 영상·자막 키에 `s3:GetObject`가 필요 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google 로그인. 비우면 개발 환경에서는 가짜 제공자. [소셜 로그인 설정](#소셜-로그인-설정) |
 | `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` | 카카오 로그인. Client Secret은 콘솔에서 활성화했을 때만 |
 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 로그인 |
@@ -28,7 +28,7 @@ npm --prefix back run start:dev
 
 운영 실행·마이그레이션 전 PowerShell에서 `$env:NODE_ENV = 'production'`을 설정하고 `.env.production`의 실제 값을 채운다.
 
-이미지는 공개 S3 URL, FULL·PREVIEW 영상과 자막은 비공개다. 영상 서명 URL은 개발 환경에서만 발급하며 1시간 후 만료된다. 재생 권한은 [회차 계약](../_docs/api/04-playback/episodes.md), URL 노출은 [공통 규칙](../_docs/api/00-overview/conventions.md#미디어와-인증)을 따른다.
+이미지는 공개 S3 URL, FULL·PREVIEW 영상과 자막은 비공개다. 영상·자막 서명 URL은 모든 환경에서 권한 검사를 통과한 요청에만 발급하며 1시간 후 만료된다. 웹에서 재생하려면 버킷 CORS에 앱 origin의 `GET`·`HEAD`를 허용해야 한다. 서명에 필요한 설정·자격 증명이 없으면 서버 로그에 누락 항목(예: `S3_BUCKET is not set`, `AWS credentials unavailable`)을 남기고 503을 반환한다. 재생 권한은 [회차 계약](../_docs/api/04-playback/episodes.md), URL 노출은 [공통 규칙](../_docs/api/00-overview/conventions.md#미디어와-인증)을 따른다.
 
 이미지 키는 `src/content/mediaStorage.ts`로 생성하고 public ACL 없이 업로드한다. 허용 패턴은 `dramas/*/images/*/*.webp`, `dramas/*/episodes/*/images/*.webp`, `genres/*/images/*.webp`다. 로컬 이미지 API는 없다.
 

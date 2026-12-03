@@ -139,4 +139,4 @@ Access JWT가 필요하다. 사용자와 페이지 소유자는 검증된 JWT에
 | 401 | `AUTH_INVALID_TOKEN` | `InvalidToken` | Access JWT 누락·오류 |
 | 404 | `HTTP_NOT_FOUND` | `NOT_FOUND` | 인증 성공 후 개발 환경 외 접근 |
 
-현재 회차 재생 URL API는 구매 권한을 확인하지 않는다. 이 구매 API를 추가해도 재생 접근 제어는 바뀌지 않는다.
+회차 재생 URL API는 이 구매로 생긴 entitlement를 확인한다. 재생 권한 규칙은 [회차 재생 API](../04-playback/episodes.md)를 따른다.

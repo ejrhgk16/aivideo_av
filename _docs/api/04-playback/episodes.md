@@ -28,7 +28,9 @@
 - 회차 가격이 0이면 익명 요청을 포함해 URL을 제공한다. 유료 회차는 검증된 JWT 사용자와 회차 내부 ID가 일치하는 entitlement가 있어야 한다.
 - 공개 회차가 없으면 `404 Not Found`다. 공개된 유료 회차의 익명 요청은 `AUTH_INVALID_TOKEN`(401), 인증된 미구매 사용자는 `EPISODE_ACCESS_DENIED`(403)다.
 - 영상이나 회차 또는 공개 작품이 없거나 공개 조건을 만족하지 않으면 `404 Not Found`를 반환한다.
-- S3 GET 서명 URL은 개발 환경에서만 발급하며 3600초 후 만료된다. 개발 환경 이외에서는 `404 Not Found`를 반환한다.
+- 위 공개·구매 권한 검사를 통과하면 실행 환경(`NODE_ENV`)과 관계없이 비공개 버킷 객체의 S3 GET 서명 URL을 발급하며 3600초 후 만료된다. 객체는 공개 ACL 없이 비공개로 두고 서명 URL로만 접근한다.
+- 응답에는 성공·오류와 관계없이 `Cache-Control: no-store`를 설정한다. 서명 URL이 담긴 응답을 프록시·브라우저가 저장하지 않게 하기 위해서다.
+- 서버의 `AWS_REGION`·`S3_BUCKET`이 없거나 AWS 자격 증명을 읽지 못하는 등 서명 URL을 만들 수 없으면 `HTTP_SERVICE_UNAVAILABLE`(503)이다. 원인은 서버 로그에만 남긴다(예: `Cannot sign media URL: S3_BUCKET is not set`, `Cannot sign media URL: AWS credentials unavailable`). 자격 증명 값과 SDK 오류 메시지는 로그·응답에 남기지 않는다.
 - 자막 URL은 본편 영상과 같은 공개·구매 권한 검사를 통과한 뒤 발급한다. 회차에 자막이 없으면 `subtitles`는 빈 배열이다.
 
 #### 200 Response
@@ -61,7 +63,7 @@
 `durationMs`는 선택된 `FULL` 영상의 재생 시간(밀리초)이다.
 `videoUuid`는 선택된 FULL 영상의 공개 UUID다. `isSaved`는 선택적 JWT 사용자 저장 여부이며 익명 요청에서는 `false`다.
 `title`과 `episodeNumber`는 `episodes`에서, `durationMs`와 서명에 사용하는 `storage_key`는 조인된 `content_videos` 행에서 가져온다. 작품 공개 여부는 조인된 `dramas` 행에서 확인한다.
-`subtitles`는 `languageCode` 오름차순의 모든 등록 자막이며 각 항목은 `languageCode`, `format`(`VTT` 또는 `SRT`), `url`만 포함한다. 언어 코드는 저장된 값을 그대로 반환한다. 자막 UUID·내부 ID·`storage_key`는 반환하지 않는다. 각 자막 URL은 개발 환경에서만 발급하며 3600초 후 만료된다. 조회는 회차 내부 숫자 ID로 연결하고, 공개 및 구매 권한 검사에 실패하면 자막 URL을 반환하지 않는다.
+`subtitles`는 `languageCode` 오름차순의 모든 등록 자막이며 각 항목은 `languageCode`, `format`(`VTT` 또는 `SRT`), `url`만 포함한다. 언어 코드는 저장된 값을 그대로 반환한다. 자막 UUID·내부 ID·`storage_key`는 반환하지 않는다. 각 자막 URL도 본편과 같은 비공개 버킷 객체의 S3 GET 서명 URL이며 3600초 후 만료된다. 조회는 회차 내부 숫자 ID로 연결하고, 공개 및 구매 권한 검사에 실패하면 자막 URL을 반환하지 않는다.
 
 #### 401 Response
 
@@ -91,8 +93,22 @@
 }
 ```
 
+#### 503 Response
+
+서명 URL을 만들 수 없는 서버 설정·자격 증명 문제다. 클라이언트 입력과 무관하며 원인은 서버 로그로 확인한다.
+
+```json
+{
+  "errorCode": "HTTP_SERVICE_UNAVAILABLE",
+  "errorName": "SERVICE_UNAVAILABLE",
+  "statusCode": 503,
+  "timestamp": "2026-12-03T00:00:00.000Z",
+  "path": "/episodes/00000004-0000-4000-8000-000000000001/playback"
+}
+```
+
 회차 재생 endpoint의 모든 오류는 `{ errorCode, errorName, statusCode, timestamp, path }`의 공통 형식이다. 업무 오류는 기존 업무 코드를 유지하며, 유효하지 않은 입력·찾을 수 없는 리소스는 `HTTP_BAD_REQUEST`(400) 또는 `HTTP_NOT_FOUND`(404)를 사용한다.
 
-로컬 회차 영상 파일 API `GET /media/videos/episodes/:episodeId`는 제거했다. 프리뷰 영상은 [작품 API 정의](../02-content/dramas.md#프리뷰-재생-api)의 개발용 프리뷰 재생 API를 사용한다.
+로컬 회차 영상 파일 API `GET /media/videos/episodes/:episodeId`는 제거했다. 프리뷰 영상은 [작품 API 정의](../02-content/dramas.md#프리뷰-재생-api)의 프리뷰 재생 API를 사용한다.
 
 프리뷰 재생 API는 선택적 JWT 인증을 사용한다. Authorization 헤더가 없으면 익명으로 처리하고 저장 여부는 `false`이며, 유효하지 않은 헤더는 `AUTH_INVALID_TOKEN`(401)이다. 프리뷰 재생에 구매 entitlement는 필요하지 않다. 전체 인증 규칙은 [전체 인증 방식](../00-overview/authentication.md#제품-api-인증)을 따른다.

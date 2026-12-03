@@ -393,7 +393,6 @@ export class PublicCatalogService {
   }
 
   async getEpisodePlaybackUrl(episodeId: string, userUuid?: string, now = new Date()): Promise<EpisodePlaybackResponse> {
-    if (process.env.NODE_ENV !== 'development') throw new NotFoundException(`Episode '${episodeId}' was not found`);
     const { storageKey, videoUuid, isSaved, title, episodeNumber, durationMs } = await this.getEpisodeVideo(episodeId, userUuid, now);
     const subtitleRows = await this.episodeRepository.createQueryBuilder('episode')
       .innerJoin(EpisodeSubtitle, 'subtitle', 'subtitle.episodeId = episode.id')
@@ -415,8 +414,6 @@ export class PublicCatalogService {
   }
 
   async getDramaPreviewPlaybackUrl(dramaId: string, videoId: string, userUuid?: string): Promise<PreviewPlaybackResponse> {
-    if (process.env.NODE_ENV !== 'development') throw new NotFoundException();
-
     const video = await this.contentVideoRepository.createQueryBuilder('video')
       .innerJoin(Drama, 'drama',
         "drama.id = video.contentId AND drama.uuid = :dramaUuid AND drama.status = 'PUBLISHED' AND drama.publishedAt <= :now",
