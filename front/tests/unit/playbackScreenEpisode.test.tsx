@@ -9,6 +9,8 @@ import { getDramaContent } from '@/features/drama/dramaContent';
 import { getEpisodePlayback } from '@/features/playback/episodePlayback';
 import { removeSavedVideo, saveVideo } from '@/features/playback/savedVideos';
 import { saveWatchProgress } from '@/features/playback/watchProgress';
+import { completeAdRewardClaim, getAdRewardOffers, startAdRewardClaim } from '@/features/economy/adRewards';
+import { getAdRewardPlayer } from '@/features/economy/adRewardPlayer';
 import { useUser } from '@/features/user/UserProvider';
 import type { DramaContent } from '@/features/drama/dramaResponses';
 import type { EpisodePlayback } from '@/features/playback/playbackResponses';
@@ -24,6 +26,10 @@ jest.mock('@/features/playback/watchProgress', () => {
   return { ...actual, saveWatchProgress: jest.fn() };
 });
 jest.mock('@/features/user/UserProvider', () => ({ useUser: jest.fn() }));
+jest.mock('@/features/economy/adRewards', () => ({
+  getAdRewardOffers: jest.fn(), startAdRewardClaim: jest.fn(), completeAdRewardClaim: jest.fn(),
+}));
+jest.mock('@/features/economy/adRewardPlayer', () => ({ getAdRewardPlayer: jest.fn() }));
 
 type Session = ReturnType<typeof useUser>;
 type Deferred<T> = { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void };
@@ -172,6 +178,7 @@ beforeEach(() => {
   deferWrites = false;
   jest.mocked(getEpisodePlayback).mockReset();
   jest.mocked(getDramaContent).mockReset();
+  jest.mocked(getAdRewardPlayer).mockReturnValue(null);
   jest.mocked(saveVideo).mockReset();
   jest.mocked(removeSavedVideo).mockReset();
   jest.mocked(saveWatchProgress).mockReset();
@@ -719,13 +726,40 @@ test('end card for a locked next episode shows price and balance and opens the u
   expect(await screen.findByRole('header', { name: '2화 열기' })).toBeOnTheScreen();
 });
 
-test('end card sends a member without enough points to charge, and plays an opened paid episode directly', async () => {
+test('end card offers an ad reward to a member without enough points and applies the new balance', async () => {
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'sdk', show: jest.fn().mockResolvedValue('earned') });
+  const offers = deferred<Awaited<ReturnType<typeof getAdRewardOffers>>>();
+  jest.mocked(getAdRewardOffers).mockReturnValue(offers.promise);
+  jest.mocked(startAdRewardClaim).mockResolvedValue({
+    claimUuid: 'claim-1', offerUuid: 'offer-1', rewardPoints: 20, expiresAt: '2026-12-03T00:30:00.000Z',
+    ssv: { userId: 'hash', customData: 'claim-1' },
+  });
+  jest.mocked(completeAdRewardClaim).mockResolvedValue({ claimUuid: 'claim-1', status: 'COMPLETED', rewardPoints: 20, availablePoints: 30 });
+  const session = makeSession({ points: 10 });
+  const short = await playToEnd([
+    endEpisode({ uuid: 'episode-1', episodeNumber: 1 }),
+    endEpisode({ uuid: 'episode-2', episodeNumber: 2, pricePoints: 50, isUnlocked: false }),
+  ], session);
+  await act(async () => {
+    offers.resolve({ offers: [{ uuid: 'offer-1', rewardPoints: 20, dailyLimit: 5, remainingToday: 5 }] });
+    await offers.promise;
+  });
+  await userEvent.setup().press(screen.getByRole('button', { name: '광고 보고 20P 받기' }));
+  const player = jest.mocked(getAdRewardPlayer).mock.results[0].value as { show: jest.Mock };
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  expect(session.setPoints).toHaveBeenCalledWith(30);
+  expect(player.show).toHaveBeenCalledWith({ userId: 'hash', customData: 'claim-1' });
+  expect(completeAdRewardClaim).toHaveBeenCalledWith('claim-1');
+  expect(short.view.getPathname()).toBe('/episode/episode-1');
+});
+
+test('end card without an ad player sends a short member to the points screen, and plays an opened paid episode directly', async () => {
   const short = await playToEnd([
     endEpisode({ uuid: 'episode-1', episodeNumber: 1 }),
     endEpisode({ uuid: 'episode-2', episodeNumber: 2, pricePoints: 50, isUnlocked: false }),
   ], makeSession({ points: 10 }));
   expect(screen.getByText('2화 · 50P · 내 포인트 10P')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '포인트 충전하기' }));
+  await userEvent.setup().press(screen.getByRole('button', { name: '포인트 확인하기' }));
   expect(await screen.findByText('포인트 화면')).toBeOnTheScreen();
   expect(short.view.getPathname()).toBe('/points');
   short.view.unmount();
