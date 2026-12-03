@@ -162,4 +162,8 @@ describe('ad reward configuration', () => {
   it('keeps the numeric ad unit part of configured ids', () => {
     expect([...parseAdUnitIds(' ca-app-pub-1/111 , 222,, ')]).toEqual(['111', '222']);
   });
+
+  it('refuses an AdMob app id in the ad unit list', () => {
+    expect(() => parseAdUnitIds('ca-app-pub-1/111,ca-app-pub-1~999')).toThrow(/not app ids/);
+  });
 });

@@ -35,6 +35,7 @@ import {
 import {
   AdRewardClaim,
   AdRewardOffer,
+  AdRewardOfferChange,
   EpisodeEntitlement,
   PointProduct,
   PointPurchaseOrder,
@@ -69,6 +70,7 @@ export const aiDramaEntities = [
   UserWatchProgress,
   AdRewardClaim,
   AdRewardOffer,
+  AdRewardOfferChange,
   EpisodeEntitlement,
   PointProduct,
   PointPurchaseOrder,

@@ -9,14 +9,17 @@ import ui from "./ui.module.css";
 const nav: { href: string; label: string; short: string; icon: IconName }[] = [
   { href: "/", label: "프로젝트 목록", short: "목록", icon: "grid" },
   { href: "/upload", label: "새 업로드", short: "업로드", icon: "upload" },
+  { href: "/ad-rewards", label: "광고 보상", short: "광고", icon: "gift" },
 ];
 
 export function NavLinks() {
   const pathname = usePathname();
-  // Both screens keep the selected period, like the breadcrumbs.
+  // Every link keeps the selected period, like the breadcrumbs.
   const range = useSearchParams().get("range");
+  // Project and campaign screens belong to the list.
+  const section = nav.find((item) => item.href !== "/" && pathname.startsWith(item.href))?.href ?? "/";
   return nav.map((item) => {
-    const active = (pathname === "/upload") === (item.href === "/upload");
+    const active = item.href === section;
     return (
       <Link
         key={item.href}
