@@ -13,7 +13,7 @@ npm --prefix back run start:dev
 
 | 설정 | 기준 |
 | --- | --- |
-| `NODE_ENV` | 실행 전에 지정. 미지정은 `development`. 파일 내부 값만으로 읽을 파일이 선택되지는 않음 |
+| `NODE_ENV` | 실행 전에 지정. `development`·`test`·`production`만 허용. **미지정은 `production`**(`.env.production`을 읽고 개발 전용 기능 꺼짐·Secure 쿠키). 파일 내부 값만으로 읽을 파일이 선택되지는 않음. 판단은 `src/common/runtimeEnv.ts` 한 곳([실행 환경 규칙](../_docs/api/00-overview/conventions.md#실행-환경node_env)) |
 | `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | 대상 MySQL 연결 |
 | `DB_SYNCHRONIZE` | 로컬 개발만 `true` 허용·기본값. 마이그레이션 리허설·운영은 `false` |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `WEB_CORS_ORIGINS` | 운영 값 입력. 키 생성·교체와 쿠키·origin 조건은 [인증 문서](../_docs/api/00-overview/authentication.md) 참고 |
@@ -22,11 +22,13 @@ npm --prefix back run start:dev
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google 로그인. 비우면 개발 환경에서는 가짜 제공자. [소셜 로그인 설정](#소셜-로그인-설정) |
 | `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` | 카카오 로그인. Client Secret은 콘솔에서 활성화했을 때만 |
 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 로그인 |
-| `SOCIAL_REDIRECT_URIS` | 허용 redirect URI 쉼표 목록. 미설정 시 개발은 `http://localhost:8081/auth/callback,http://localhost:3000/auth/social/callback`, 운영은 빈 목록 |
+| `SOCIAL_REDIRECT_URIS` | 허용 redirect URI 쉼표 목록. 미설정 시 `development`·`test`는 `http://localhost:8081/auth/callback,http://localhost:3000/auth/social/callback`, 그 밖(미지정 포함)은 빈 목록 |
 | `LOGIN_MAX_FAILURES`, `LOGIN_IP_MAX_FAILURES`, `LOGIN_FAILURE_WINDOW_SECONDS` | 비밀번호 로그인 실패 제한. 기본 5회(IP+아이디)·20회(IP)·900초. [로그인 시도 제한](../_docs/api/01-identity/login.md#로그인-시도-제한) |
 | `SOCIAL_NATIVE_RETURN_URI` | 네이티브 중계 후 앱으로 돌아갈 주소. 기본 `aivideo-av://auth/callback` |
 
-운영 실행·마이그레이션 전 PowerShell에서 `$env:NODE_ENV = 'production'`을 설정하고 `.env.production`의 실제 값을 채운다.
+운영 실행·마이그레이션 전 PowerShell에서 `$env:NODE_ENV = 'production'`을 설정하고 `.env.production`의 실제 값을 채운다. 미지정도 운영으로 취급하지만 명시를 권장한다.
+
+로컬 개발 명령 `start:dev`·`start:debug`·`db:seed`·`test:api`·`test:api:parallel`은 `scripts/developmentEnv.mjs`가 `NODE_ENV`가 없을 때만 `development`로 채워 실행한다(Windows cmd·PowerShell·sh 공통). 이미 지정한 값은 바꾸지 않는다. `start`·`start:prod`·`db:migration:*`·`db:hash-passwords`는 환경을 채우지 않으므로 로컬 개발 DB에 쓸 때는 먼저 `$env:NODE_ENV = 'development'`를 설정한다. 그렇지 않으면 `.env.production`을 읽는다. 단위 테스트는 Vitest가 `NODE_ENV=test`를 설정한다.
 
 이미지는 공개 S3 URL, FULL·PREVIEW 영상과 자막은 비공개다. 영상·자막 서명 URL은 모든 환경에서 권한 검사를 통과한 요청에만 발급하며 1시간 후 만료된다. 웹에서 재생하려면 버킷 CORS에 앱 origin의 `GET`·`HEAD`를 허용해야 한다. 서명에 필요한 설정·자격 증명이 없으면 서버 로그에 누락 항목(예: `S3_BUCKET is not set`, `AWS credentials unavailable`)을 남기고 503을 반환한다. 재생 권한은 [회차 계약](../_docs/api/04-playback/episodes.md), URL 노출은 [공통 규칙](../_docs/api/00-overview/conventions.md#미디어와-인증)을 따른다.
 
@@ -94,7 +96,7 @@ Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다.
 npm --prefix back run db:seed
 ```
 
-seed는 수동 개발 명령이며 서버 시작·빌드·마이그레이션·API 테스트가 자동 실행하지 않는다. 운영 배포에 포함하지 않는다. 카탈로그는 고정 UUID로 upsert한다. 개발 `admin`(`00000010-0000-4000-8000-000000000001`, `OPERATOR`)·지갑·최초 100포인트는 없을 때만 생성하고 기존 잔액·지급은 보존한다. 지급 원장 키는 `seed:admin:initial-points:v1`이다.
+seed는 수동 개발 명령이며 서버 시작·빌드·마이그레이션·API 테스트가 자동 실행하지 않는다. 운영 배포에 포함하지 않으며 `NODE_ENV=development`가 아니면(미지정 포함) 실행을 거부한다. 카탈로그는 고정 UUID로 upsert한다. 개발 `admin`(`00000010-0000-4000-8000-000000000001`, `OPERATOR`)·지갑·최초 100포인트는 없을 때만 생성하고 기존 잔액·지급은 보존한다. 지급 원장 키는 `seed:admin:initial-points:v1`이다.
 
 키·관계 변경 전 복원 가능한 백업을 만들고, 별도 복원 DB에서 up·down·up을 리허설한다. 행 수·UUID·관계·미디어 `storage_key` 보존을 비교한 뒤 대상 DB에 적용하고 스키마·애플리케이션을 확인한다. 백업·자격 증명은 저장소 밖에 둔다.
 
@@ -160,7 +162,7 @@ Harness의 작업별 검사·최종 전체 검증은 [플랜 규칙](../_docs/pl
 | 4. `drama-pagination` | 공개 작품 0/30/31 경계·검색/장르·정렬·사용자별 프리뷰 저장 | exclusive |
 | 5. `programming` | 홈 컬렉션 4종·정렬·없는 컬렉션 | shared |
 | 6. `playback` | 무료/유료/프리뷰·권한·잘못된 인증·미디어 누락·사용자 위조 | shared |
-| 7. `economy` | 포인트 지급·멱등성·잔액 부족·구매/재구매 | shared |
+| 7. `economy` | 제거된 포인트 지급 404·잔액 부족·구매/재구매·동시 중복 구매 1회 차감(실행 후 DB 지갑·원장 확인) | shared |
 | 8. `watch-progress` | 무료/유료 FULL의 영상 UUID 저장·입력·UTC·완료 임계값·기록 보존 | shared |
 | 9. `saved-videos` | 저장/해제·0/30/31 페이지·동일 시각·숨김·사용자 격리·FULL/PREVIEW 진행률·응답 flags | exclusive |
 | 10. `watch-history` | 본인 STARTED 기록·0/30/31 페이지·동일 시각·숨김/미래/종류 오류 제외·FULL/PREVIEW 분리 | exclusive |
@@ -180,7 +182,7 @@ managed 모드는 `.env.development`를 읽고 명시적인 비어 있지 않은
 
 - 장르 1개 이상·공개 드라마 2개 이상. 한 드라마에 PREVIEW·무료 회차·FULL이 있는 유료 회차 2개 이상, 구매 검사용 별도 유료 회차까지 총 서로 다른 유료 회차 3개가 필요하다.
 - `HOME_FEATURED`, `EDITORIAL_TOP_3`, `RECOMMENDATION_DAILY`, `HOME_CAMPAIGN`이 모두 활성 상태여야 하며 배열은 비어 있어도 된다. 재생 검사는 개발 S3 서명 설정이 필요하다.
-- economy는 별도 유료 회차와 0포인트 사용자를 사용한다. watch-progress는 API에서 찾은 무료 회차·권한 있는 유료 회차를 사용한다.
+- economy는 별도 유료 회차와 0포인트 사용자를 사용한다. 권한 사용자 지갑은 fixture가 DB에 직접 10000포인트로 만들며 포인트 지급 API를 쓰지 않는다. 별도 유료 회차를 한 번, 거부 검사용 유료 회차를 동시 3회 구매한 뒤 회차별 `EPISODE_UNLOCK` 1건과 가격 합만큼 줄어든 잔액, 0포인트 사용자의 지갑·원장 불변을 DB에서 확인한다. watch-progress는 API에서 찾은 무료 회차·권한 있는 유료 회차를 사용한다.
 
 기본 fixture는 실행별 UUID의 사용자 2명·자격 증명·지갑과 임시 유료 권한이다. identity는 사용자만, http/programming은 사용자·DB fixture 없이 실행한다. 공개 작품·회차·미디어 ID는 API에서 찾으며 기존 사용자·잔액·자격 증명·기록은 변경하지 않는다.
 

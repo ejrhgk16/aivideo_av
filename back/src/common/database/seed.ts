@@ -29,6 +29,7 @@ import dataSource from './dataSource.js';
 import initialData from './seed/initialData.js';
 import { User } from '../../identity/entities/index.js';
 import { hashPassword } from '../../identity/passwordHash.js';
+import { isDevelopment } from '../runtimeEnv.js';
 
 type NumericUuidEntity = { id: number; uuid: string };
 
@@ -211,7 +212,15 @@ export async function seedData(manager: EntityManager): Promise<void> {
   await upsertAndGetIds(manager.getRepository(AdRewardOffer), initialData.adRewardOffers);
 }
 
+/** Seed writes development accounts and points, so it never runs against an unset or production NODE_ENV. */
+export function assertSeedAllowed(env: NodeJS.ProcessEnv = process.env): void {
+  if (!isDevelopment(env)) {
+    throw new Error('Database seed runs only with NODE_ENV=development.');
+  }
+}
+
 async function seed(): Promise<void> {
+  assertSeedAllowed();
   try {
     await dataSource.initialize();
 

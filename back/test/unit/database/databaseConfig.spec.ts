@@ -27,6 +27,12 @@ describe('createDatabaseOptions', () => {
     expect(options.synchronize).toBe(false);
   });
 
+  it('treats an unset NODE_ENV as production', () => {
+    expect(createDatabaseOptions({}).synchronize).toBe(false);
+    expect(() => createDatabaseOptions({ DB_SYNCHRONIZE: 'true' }))
+      .toThrow('DB_SYNCHRONIZE=true is only allowed in development (NODE_ENV=production)');
+  });
+
   it('rejects production synchronization when explicitly enabled', () => {
     expect(() =>
       createDatabaseOptions({

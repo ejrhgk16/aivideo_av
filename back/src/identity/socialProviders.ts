@@ -3,6 +3,7 @@ import {
   SocialProviderErrorException,
 } from '../common/error/error.customExceptions.js';
 import type { SocialProvider } from './entities/index.js';
+import { isDevelopment, isLocalEnvironment } from '../common/runtimeEnv.js';
 
 export const socialProviderKeys = ['google', 'kakao', 'naver'] as const;
 export type SocialProviderKey = (typeof socialProviderKeys)[number];
@@ -51,13 +52,13 @@ function credentials(provider: SocialProviderKey, env: Env): Credentials | null 
 /** Real keys win. Without keys only NODE_ENV=development falls back to the local mock provider. */
 export function providerMode(provider: SocialProviderKey, env: Env = process.env): ProviderMode {
   if (credentials(provider, env) !== null) return 'real';
-  return (env.NODE_ENV ?? 'development') === 'development' ? 'mock' : 'unavailable';
+  return isDevelopment(env) ? 'mock' : 'unavailable';
 }
 
 export function allowedRedirectUris(env: Env = process.env): string[] {
   const configured = env.SOCIAL_REDIRECT_URIS;
   if (configured === undefined) {
-    return env.NODE_ENV === 'production' ? [] : defaultDevelopmentRedirectUris;
+    return isLocalEnvironment(env) ? defaultDevelopmentRedirectUris : [];
   }
   return configured.split(',').map((uri) => uri.trim()).filter(Boolean);
 }

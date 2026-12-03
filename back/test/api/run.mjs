@@ -25,8 +25,11 @@ process.on('disconnect', () => {
   coordinatorAbort.abort();
 });
 
+const ENTITLED_FIXTURE_POINTS = 10000;
+
 // npm test and Harness finish use the same environment and fixture lifecycle.
-for (const file of [`.env.${process.env.NODE_ENV ?? 'development'}`, '.env']) {
+// Same rule as src/common/runtimeEnv.ts: unset NODE_ENV is production (the npm script sets development).
+for (const file of [`.env.${process.env.NODE_ENV ?? 'production'}`, '.env']) {
   if (existsSync(file)) process.loadEnvFile(file);
 }
 
@@ -149,7 +152,7 @@ async function main() {
   if (process.env.API_TEST_ENVIRONMENT_FILE) {
     return runSuites(['--environment', process.env.API_TEST_ENVIRONMENT_FILE], true, true);
   }
-  if ((process.env.NODE_ENV ?? 'development') !== 'development' || postmanArgs.length > 0) {
+  if (process.env.NODE_ENV !== 'development' || postmanArgs.length > 0) {
     throw new Error('Set API_TEST_ENVIRONMENT_FILE for non-default API test fixtures or CLI overrides.');
   }
   const baseUrl = 'http://localhost:3000';
@@ -203,6 +206,28 @@ async function main() {
   let prepRefreshTokens = [];
   let exitCode;
   let cleanupError;
+  // The economy suite buys purchasePaid once and lockedPaid with parallel clicks; each must be charged exactly once.
+  const verifyEconomyCharges = async (...purchased) => {
+    const [wallets] = await db.execute(
+      'SELECT user_id, available_points FROM wallets WHERE user_id IN (?, ?)', [entitled.id, unentitled.id]);
+    const [ledger] = await db.execute(
+      `SELECT point.wallet_user_id, point.transaction_type, point.amount, episode.uuid AS episode_uuid
+       FROM point_transactions point
+       LEFT JOIN episode_entitlements entitlement ON entitlement.unlock_transaction_id = point.id
+       LEFT JOIN episodes episode ON episode.id = entitlement.episode_id
+       WHERE point.wallet_user_id IN (?, ?)`, [entitled.id, unentitled.id]);
+    const pointsOf = userId => Number(wallets.find(row => row.user_id === userId)?.available_points);
+    const expected = purchased.map(episode => `EPISODE_UNLOCK:${-episode.pricePoints}:${episode.uuid}`).sort();
+    const actual = ledger.filter(row => row.wallet_user_id === entitled.id)
+      .map(row => `${row.transaction_type}:${row.amount}:${row.episode_uuid}`).sort();
+    const charged = purchased.reduce((sum, episode) => sum + episode.pricePoints, 0);
+    if (JSON.stringify(actual) !== JSON.stringify(expected) || pointsOf(entitled.id) !== ENTITLED_FIXTURE_POINTS - charged) {
+      throw new Error('Economy purchases were not charged exactly once per episode.');
+    }
+    if (pointsOf(unentitled.id) !== 0 || ledger.some(row => row.wallet_user_id === unentitled.id)) {
+      throw new Error('A rejected purchase changed the unentitled fixture wallet or ledger.');
+    }
+  };
   let operationError;
   const runWatchHistoryFixture = async sourceDramaId => {
     watchHistoryFixture = await createWatchHistoryFixtures({ db, sourceDramaId });
@@ -288,7 +313,7 @@ async function main() {
   };
   try {
     await (async () => {
-    entitled = await fixtureContext.createUser({ balance: 10000 });
+    entitled = await fixtureContext.createUser({ balance: ENTITLED_FIXTURE_POINTS });
     unentitled = await fixtureContext.createUser();
     entitledUuid = entitled.uuid;
     unentitledUuid = unentitled.uuid;
@@ -522,7 +547,6 @@ async function main() {
         entitledUserUuid: entitledUuid, unentitledUserUuid: unentitledUuid,
         entitlementDramaUuid: selected.uuid, entitledEpisodeUuid: paidEpisodeUuid,
         lockedEpisodeUuid, purchaseTestEpisodeUuid,
-        pointIncreaseIdempotencyKey: `api-test:${fixtureContext.runId}:points:v1`,
         watchProgressEpisodeUuid: paidEpisodeUuid, watchProgressPositionMs: '0',
         watchProgressIsCompleted: 'false', watchProgressLastPlayedAt: watchProgressLastPlayedAt.toISOString(),
       };
@@ -532,6 +556,7 @@ async function main() {
         userUuids: fixtureContext.userUuids, progressPairs: pairs });
       exitCode = await runSuites(['--environment', environmentFile], false);
       if (exitCode !== 0) throw new Error('Postman failed for the selected API suite.');
+      if (suites.some(suite => suite.id === 'economy')) await verifyEconomyCharges(purchasePaid, lockedPaid);
       if (suites.some(suite => suite.id === 'watch-progress')) {
         const [rows] = await db.execute(
           'SELECT user_id, video_id FROM user_watch_progress WHERE (user_id, video_id) IN ((?, ?), (?, ?)) ORDER BY user_id, video_id',
@@ -901,7 +926,6 @@ async function main() {
       entitledEpisodeUuid: paidEpisodeUuid,
       lockedEpisodeUuid,
       purchaseTestEpisodeUuid,
-      pointIncreaseIdempotencyKey: `api-test:${fixtureContext.runId}:points:v1`,
       entitledLoginId: entitled.login_id, entitledPassword: entitled.password,
       unentitledLoginId: unentitled.login_id, unentitledPassword: unentitled.password,
       savedPreviewVideoUuids: JSON.stringify(previewVideos.map(video => video.uuid)),

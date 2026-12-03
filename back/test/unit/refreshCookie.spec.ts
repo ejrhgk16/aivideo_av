@@ -34,6 +34,9 @@ describe('refresh cookie helpers', () => {
 
     process.env.NODE_ENV = 'production';
     expect(getWebCorsOrigins()).toEqual([]);
+
+    delete process.env.NODE_ENV;
+    expect(getWebCorsOrigins()).toEqual([]);
   });
 
   it('parses the configured exact origin list and rejects missing or invalid web transport', () => {
@@ -78,5 +81,9 @@ describe('refresh cookie helpers', () => {
     process.env.NODE_ENV = 'development';
     setRefreshCookie(response as never, 'opaque');
     expect(response.cookie).toHaveBeenLastCalledWith('auth.refreshToken', 'opaque', expect.objectContaining({ secure: false }));
+
+    delete process.env.NODE_ENV;
+    setRefreshCookie(response as never, 'opaque');
+    expect(response.cookie).toHaveBeenLastCalledWith('auth.refreshToken', 'opaque', expect.objectContaining({ secure: true }));
   });
 });

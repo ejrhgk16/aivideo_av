@@ -50,8 +50,10 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/common/entities/` | Shared persistence base entities. |
 | `src/common/error/` | Shared errors and application-wide HTTP exception mapping. |
 | `src/common/pagination/` | Page parsing, offset/lookahead, and page responses; domains own sizes and queries. |
+| `src/common/runtimeEnv.ts` | The only `NODE_ENV` interpretation: unset is production; development-only behavior needs an explicit `development`. |
 | `src/common/database/` | DB configuration, entity registry, CLI DataSource, migrations, development seed, and the plaintext password hashing command (`hashPasswords.ts`). |
 | `src/content/mediaStorage.ts` | Media storage-key construction. |
+| `scripts/developmentEnv.mjs` | Cross-platform npm script wrapper that defaults `NODE_ENV=development` for local dev/test commands. |
 | `test/api/` | Postman HTTP suites and owned fixture/lock support. |
 | `test/unit/` | Internal rules and boundaries that HTTP cannot reproduce safely. |
 

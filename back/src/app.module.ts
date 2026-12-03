@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { createDatabaseOptions } from './common/database/databaseConfig.js';
+import { envFilePaths } from './common/runtimeEnv.js';
 import { ContentModule } from './content/content.module.js';
 import { EconomyModule } from './economy/economy.module.js';
 import { ProgrammingModule } from './programming/programming.module.js';
@@ -16,7 +17,7 @@ import { AllExceptionFilter } from './common/error/error.filter.js';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: [`.env.${process.env.NODE_ENV ?? 'development'}`, '.env'],
+      envFilePath: envFilePaths(),
     }),
     TypeOrmModule.forRootAsync({
       useFactory: () => createDatabaseOptions(process.env),

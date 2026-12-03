@@ -5,7 +5,6 @@ import { Drama, Episode } from '../content/entities/index.js';
 import { User } from '../identity/entities/index.js';
 import { EpisodeEntitlement, PointTransaction, Wallet } from './entities/index.js';
 import type {
-  IncreasePointsResponse,
   PointHistoryItemResponse,
   PointHistoryPageResponse,
   PointTransactionType,
@@ -14,20 +13,11 @@ import type {
 import { createPageResponse, getPageWindow } from '../common/pagination/pagination.js';
 import {
   InsufficientPointsException,
-  PointBalanceOverflowException,
   PointEpisodeNotFoundException,
-  PointIdempotencyConflictException,
   PointUserNotFoundException,
   PointWalletNotFoundException,
 } from '../common/error/error.customExceptions.js';
 
-export interface IncreasePointsInput {
-  amount: number;
-  idempotencyKey: string;
-  memo: string | null;
-}
-
-const MAX_POINTS = 2147483647;
 export const POINT_HISTORY_PAGE_SIZE = 30;
 
 type PointHistoryRow = {
@@ -85,63 +75,6 @@ export class PointService {
           : null,
       })),
     };
-  }
-
-  async increase(
-    userUuid: string,
-    input: IncreasePointsInput,
-  ): Promise<IncreasePointsResponse> {
-    try {
-      return await this.dataSource.transaction('READ COMMITTED', async (manager) => {
-        const user = await manager.getRepository(User).findOneBy({ uuid: userUuid });
-        if (!user) throw new PointUserNotFoundException();
-        const wallet = await this.findLockedWallet(manager, user.id);
-        const transactions = manager.getRepository(PointTransaction);
-        const previous = await transactions.findOneBy({ idempotencyKey: input.idempotencyKey });
-
-        if (previous) {
-          if (
-            previous.walletUserId !== user.id ||
-            previous.amount !== input.amount ||
-            previous.memo !== input.memo ||
-            previous.transactionType !== 'ADMIN_ADJUSTMENT'
-          ) {
-            throw new PointIdempotencyConflictException();
-          }
-          return {
-            uuid: previous.uuid,
-            amount: previous.amount,
-            balanceAfter: previous.balanceAfter,
-          };
-        }
-
-        const balanceAfter = wallet.availablePoints + input.amount;
-        if (balanceAfter > MAX_POINTS) {
-          throw new PointBalanceOverflowException();
-        }
-
-        const transaction = {
-          uuid: randomUUID(),
-          walletUserId: user.id,
-          transactionType: 'ADMIN_ADJUSTMENT',
-          amount: input.amount,
-          balanceAfter,
-          idempotencyKey: input.idempotencyKey,
-          memo: input.memo,
-        };
-        await transactions.insert(transaction);
-        await manager.getRepository(Wallet).update(
-          { userId: user.id },
-          { availablePoints: balanceAfter },
-        );
-        return { uuid: transaction.uuid, amount: transaction.amount, balanceAfter };
-      });
-    } catch (error) {
-      if (this.isIdempotencyKeyConflict(error)) {
-        throw new PointIdempotencyConflictException();
-      }
-      throw error;
-    }
   }
 
   async purchaseSingle(
@@ -226,14 +159,4 @@ export class PointService {
     return wallet;
   }
 
-  private isIdempotencyKeyConflict(error: unknown): boolean {
-    if (!error || typeof error !== 'object') return false;
-    const driverError = 'driverError' in error ? error.driverError : error;
-    if (!driverError || typeof driverError !== 'object') return false;
-    const candidate = driverError as { code?: string; message?: string; sqlMessage?: string };
-    return (
-      candidate.code === 'ER_DUP_ENTRY' &&
-      /idempotency_key/i.test(`${candidate.message ?? ''} ${candidate.sqlMessage ?? ''}`)
-    );
-  }
 }
