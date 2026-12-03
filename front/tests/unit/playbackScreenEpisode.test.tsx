@@ -30,6 +30,8 @@ jest.mock('@/features/economy/adRewards', () => ({
   getAdRewardOffers: jest.fn(), startAdRewardClaim: jest.fn(), completeAdRewardClaim: jest.fn(),
 }));
 jest.mock('@/features/economy/adRewardPlayer', () => ({ getAdRewardPlayer: jest.fn() }));
+const mockAnalytics = { enqueue: jest.fn(), flush: jest.fn(async () => undefined) };
+jest.mock('@/features/analytics/analyticsQueue', () => ({ analyticsQueue: () => mockAnalytics }));
 
 type Session = ReturnType<typeof useUser>;
 type Deferred<T> = { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void };
@@ -471,6 +473,49 @@ test('anonymous locked next episode opens the auth login route from its unlock d
   }
 });
 
+test('sends playback analytics for the issued session and takes a new session after refocus', async () => {
+  const view = renderEpisode(makeSession({ user: null }));
+  await resolvePlayback(view, { ...playback, playbackSessionId: 'session-1' });
+  const player = mockVideoPlayers[mockVideoPlayers.length - 1];
+  emit(player, 'statusChange', { status: 'readyToPlay' });
+  emit(player, 'timeUpdate', { currentTime: 0 });
+  emit(player, 'timeUpdate', { currentTime: 1 });
+  emit(player, 'playToEnd', {});
+  expect(mockAnalytics.enqueue.mock.calls.map(([event]) => event)).toEqual([
+    { type: 'playback_start', playbackSessionId: 'session-1' },
+    { type: 'playback_progress', playbackSessionId: 'session-1', watchedMs: 1000, maxReachedMs: 90_000 },
+  ]);
+
+  testRouter.push('/away');
+  await screen.findByText('away fixture');
+  expect(mockAnalytics.enqueue).toHaveBeenLastCalledWith(
+    { type: 'playback_end', playbackSessionId: 'session-1', watchedMs: 1000, maxReachedMs: 90_000 });
+  expect(mockAnalytics.flush).toHaveBeenCalled();
+  emit(player, 'timeUpdate', { currentTime: 2 });
+  const sentBeforeReturn = mockAnalytics.enqueue.mock.calls.length;
+
+  testRouter.back('/episode/episode-1?dramaId=drama-1');
+  await waitFor(() => expect(getEpisodePlayback).toHaveBeenCalledTimes(2));
+  expect(mockAnalytics.enqueue).toHaveBeenCalledTimes(sentBeforeReturn);
+  act(() => playbackRequests[1].resolve({ ...playback, playbackSessionId: 'session-2' }));
+  await act(async () => Promise.resolve());
+  emit(player, 'playingChange', { isPlaying: true });
+  emit(player, 'timeUpdate', { currentTime: 3 });
+  expect(mockAnalytics.enqueue).toHaveBeenLastCalledWith({ type: 'playback_start', playbackSessionId: 'session-2' });
+  // The same video kept playing, so the player was not recreated.
+  expect(mockVideoPlayers[mockVideoPlayers.length - 1]).toBe(player);
+});
+
+test('sends no analytics when the playback API returned no session', async () => {
+  const view = renderEpisode(makeSession({ user: null }));
+  await resolvePlayback(view, { ...playback, playbackSessionId: null });
+  const player = mockVideoPlayers[mockVideoPlayers.length - 1];
+  emit(player, 'statusChange', { status: 'readyToPlay' });
+  emit(player, 'timeUpdate', { currentTime: 0 });
+  emit(player, 'timeUpdate', { currentTime: 1 });
+  expect(mockAnalytics.enqueue).not.toHaveBeenCalled();
+});
+
 test('anonymous, buffered, blurred, and expired-session playback never creates progress writes', async () => {
   const anonymous = renderEpisode(makeSession({ user: null }));
   await resolvePlayback(anonymous);
@@ -499,10 +544,12 @@ test('anonymous, buffered, blurred, and expired-session playback never creates p
   emit(player, 'timeUpdate', { currentTime: 21.5 });
   testRouter.back('/episode/episode-1?dramaId=drama-1');
   expect(view.getPathnameWithParams()).toBe('/episode/episode-1?dramaId=drama-1');
+  // Refocus asks the playback API for a fresh analytics session (request 3); the session change reloads (request 4).
+  await waitFor(() => expect(getEpisodePlayback).toHaveBeenCalledTimes(3));
   setSession(makeSession({ user: null, sessionExpired: true, sessionVersion: 2,
     isCurrentSession: (version) => version === 2 }));
-  await waitFor(() => expect(getEpisodePlayback).toHaveBeenCalledTimes(3));
-  act(() => playbackRequests[2].resolve(playback));
+  await waitFor(() => expect(getEpisodePlayback).toHaveBeenCalledTimes(4));
+  act(() => playbackRequests[3].resolve(playback));
   expect(await screen.findByRole('button', { name: '저장', selected: false })).toBeOnTheScreen();
   emit(player, 'timeUpdate', { currentTime: 22 });
   emit(player, 'timeUpdate', { currentTime: 22.5 });

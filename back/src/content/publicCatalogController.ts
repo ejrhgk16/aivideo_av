@@ -9,6 +9,7 @@ import type {
   PreviewPlaybackResponse,
 } from './contentResponses.js';
 import { OptionalJwtAuthGuard } from '../identity/optionalJwtAuthGuard.js';
+import { clientIp } from '../common/http/clientIp.js';
 import { parsePage } from '../common/pagination/pagination.js';
 import { DRAMA_PAGE_SIZE, type DramaListOptions } from './publicCatalogService.js';
 
@@ -65,7 +66,7 @@ export class PublicCatalogController {
     @Param('episodeId') episodeId: string,
     @Req() request: AuthenticatedRequest,
   ): Promise<EpisodePlaybackResponse> {
-    return this.publicCatalogService.getEpisodePlaybackUrl(episodeId, request.user?.uuid);
+    return this.publicCatalogService.getEpisodePlaybackUrl(episodeId, request.user?.uuid, clientIp(request));
   }
 
   @Get('dramas/:dramaId/previews/:videoId/playback')

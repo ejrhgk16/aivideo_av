@@ -15,6 +15,7 @@ import { createWatchHistoryFixtures } from './watchHistoryFixtures.mjs';
 import { readCatalogPages } from './catalogPages.mjs';
 import { createDramaPaginationFixtures } from './dramaPaginationFixtures.mjs';
 import { createSubtitleFixtures } from './subtitleFixtures.mjs';
+import { createAnalyticsFixtures } from './analyticsFixtures.mjs';
 
 const coordinatorAbort = new AbortController();
 let coordinatorDisconnected = false;
@@ -201,6 +202,7 @@ async function main() {
   let watchHistoryFixture;
   let pointHistoryFixture;
   let adRewardFixture;
+  let analyticsFixture;
   let dramaPaginationFixture;
   let subtitleFixture;
   let ownedSavedPairs = [];
@@ -407,6 +409,26 @@ async function main() {
       if (exitCode !== 0) throw new Error('Postman point-history verification failed.');
       await pointHistoryFixture.verifyUnchanged();
       await coordinate('verified', { suite: ['point-history'], runId: fixtureContext.runId,
+        userUuids: fixtureContext.userUuids, progressPairs: [] });
+      return exitCode;
+    }
+    if (suites.length === 1 && suites[0].id === 'analytics') {
+      analyticsFixture = createAnalyticsFixtures({ db, baseUrl });
+      const values = await analyticsFixture.prepare();
+      directory = mkdtempSync(join(tmpdir(), 'aivideo-postman-'));
+      const environmentFile = join(directory, 'environment.json');
+      const environmentValues = {
+        baseUrl, entitledLoginId: entitled.loginId, entitledPassword: entitled.password,
+        unentitledLoginId: unentitled.loginId, unentitledPassword: unentitled.password, ...values,
+      };
+      writeFileSync(environmentFile, JSON.stringify({ name: 'Analytics API test', values:
+        Object.entries(environmentValues).map(([key, value]) => ({ key, value, enabled: true, type: 'secret' })) }), { mode: 0o600 });
+      await coordinate('prepared', { suite: ['analytics'], runId: fixtureContext.runId,
+        userUuids: fixtureContext.userUuids, progressPairs: [] });
+      exitCode = await runSuites(['--environment', environmentFile], false);
+      if (exitCode !== 0) throw new Error('Postman analytics verification failed.');
+      await analyticsFixture.verify({ entitled });
+      await coordinate('verified', { suite: ['analytics'], runId: fixtureContext.runId,
         userUuids: fixtureContext.userUuids, progressPairs: [] });
       return exitCode;
     }
@@ -1109,6 +1131,7 @@ async function main() {
       if (dramaPaginationFixture) await attemptCleanup(() => dramaPaginationFixture.cleanup());
       if (pointHistoryFixture) await attemptCleanup(() => pointHistoryFixture.cleanup());
       if (adRewardFixture) await attemptCleanup(() => adRewardFixture.cleanup());
+      if (analyticsFixture) await attemptCleanup(() => analyticsFixture.cleanup());
       if (!cleanupErrors.length) process.send?.({ type: 'cleaned', suite: suites.map(suite => suite.id), runId: fixtureContext.runId,
         userUuids: fixtureContext.userUuids, progressPairs: ownedPairs });
     } finally {

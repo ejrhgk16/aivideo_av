@@ -22,6 +22,7 @@ import type {
   PreviewPlaybackResponse,
 } from './contentResponses.js';
 import { S3VideoUrlService } from './s3VideoUrlService.js';
+import { PlaybackSessionService } from '../analytics/playbackSessionService.js';
 import { EpisodeAccessDeniedException, InvalidTokenException } from '../common/error/error.customExceptions.js';
 import { createPageResponse, getPageWindow } from '../common/pagination/pagination.js';
 
@@ -34,6 +35,21 @@ export type DramaListOptions = {
 };
 
 const PUBLIC_STATUS = 'PUBLISHED';
+
+type EpisodeVideoRow = {
+  storageKey: string;
+  videoId: number;
+  episodeId: number;
+  dramaId: number;
+  videoUuid: string;
+  isSaved: number | string;
+  title: string | null;
+  episodeNumber: number;
+  durationMs: number;
+  userId: number | null;
+  pricePoints: number | string;
+  entitlementId: number | null;
+};
 
 function mapImages(images: ContentImage[]) {
   const sorted = [...images].sort((left, right) => left.displayOrder - right.displayOrder);
@@ -81,6 +97,8 @@ export class PublicCatalogService {
     private readonly userRepository: Repository<User>,
     @Inject(S3VideoUrlService)
     private readonly s3VideoUrlService = new S3VideoUrlService(),
+    @Inject(PlaybackSessionService)
+    private readonly playbackSessionService: PlaybackSessionService,
   ) {}
 
   private async findPreviewVideos(dramaIds: number[], userUuid?: string): Promise<PreviewVideo[]> {
@@ -339,7 +357,7 @@ export class PublicCatalogService {
     };
   }
 
-  private async getEpisodeVideo(episodeId: string, userUuid: string | undefined, now: Date): Promise<{ storageKey: string; videoUuid: string; isSaved: number | string; title: string | null; episodeNumber: number; durationMs: number; userId: number | null; pricePoints: number | string; entitlementId: number | null }> {
+  private async getEpisodeVideo(episodeId: string, userUuid: string | undefined, now: Date): Promise<EpisodeVideoRow> {
     const video = await this.episodeRepository
       .createQueryBuilder('episode')
       .innerJoin(Drama, 'drama', 'drama.id = episode.dramaId AND drama.status = :dramaStatus AND drama.publishedAt <= :now', {
@@ -356,6 +374,9 @@ export class PublicCatalogService {
       .leftJoin(UserSavedVideo, 'saved',
         "saved.videoId = video.id AND saved.userId = playbackUser.id AND saved.contentType = 'EPISODE'")
       .select('video.storageKey', 'storageKey')
+      .addSelect('video.id', 'videoId')
+      .addSelect('episode.id', 'episodeId')
+      .addSelect('episode.dramaId', 'dramaId')
       .addSelect('video.uuid', 'videoUuid')
       .addSelect('CASE WHEN saved.videoId IS NULL THEN 0 ELSE 1 END', 'isSaved')
       .addSelect('video.durationMs', 'durationMs')
@@ -369,17 +390,7 @@ export class PublicCatalogService {
       .andWhere('episode.publishedAt <= :now', { now })
       .orderBy('video.displayOrder', 'ASC')
       .limit(1)
-      .getRawOne<{
-        storageKey: string;
-        videoUuid: string;
-        isSaved: number | string;
-        title: string | null;
-        episodeNumber: number;
-        durationMs: number;
-        userId: number | null;
-        pricePoints: number | string;
-        entitlementId: number | null;
-      }>();
+      .getRawOne<EpisodeVideoRow>();
 
     if (!video) throw new NotFoundException(`Episode '${episodeId}' was not found`);
     if (userUuid !== undefined && video.userId === null) throw new NotFoundException('User not found');
@@ -392,8 +403,13 @@ export class PublicCatalogService {
     return video;
   }
 
-  async getEpisodePlaybackUrl(episodeId: string, userUuid?: string, now = new Date()): Promise<EpisodePlaybackResponse> {
-    const { storageKey, videoUuid, isSaved, title, episodeNumber, durationMs } = await this.getEpisodeVideo(episodeId, userUuid, now);
+  /**
+   * Signs the episode's representative FULL video and issues an analytics playback session for it.
+   * `clientIp` only feeds the in-memory session issue limit; over the limit the session is null and playback still works.
+   */
+  async getEpisodePlaybackUrl(episodeId: string, userUuid?: string, clientIp = 'unknown', now = new Date()): Promise<EpisodePlaybackResponse> {
+    const video = await this.getEpisodeVideo(episodeId, userUuid, now);
+    const { storageKey, videoUuid, isSaved, title, episodeNumber, durationMs } = video;
     const subtitleRows = await this.episodeRepository.createQueryBuilder('episode')
       .innerJoin(EpisodeSubtitle, 'subtitle', 'subtitle.episodeId = episode.id')
       .select('subtitle.languageCode', 'languageCode')
@@ -410,7 +426,14 @@ export class PublicCatalogService {
         url: await this.s3VideoUrlService.createSignedGetUrl(subtitleStorageKey),
       }))),
     ]);
-    return { url, videoUuid, isSaved: Number(isSaved) === 1, title, episodeNumber, durationMs, subtitles };
+    const playbackSessionId = await this.playbackSessionService.issue({
+      videoId: Number(video.videoId),
+      episodeId: Number(video.episodeId),
+      dramaId: Number(video.dramaId),
+      userId: video.userId === null ? null : Number(video.userId),
+      durationMs: Number(durationMs),
+    }, clientIp, now);
+    return { url, videoUuid, isSaved: Number(isSaved) === 1, title, episodeNumber, durationMs, subtitles, playbackSessionId };
   }
 
   async getDramaPreviewPlaybackUrl(dramaId: string, videoId: string, userUuid?: string): Promise<PreviewPlaybackResponse> {

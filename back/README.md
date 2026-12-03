@@ -24,6 +24,7 @@ npm --prefix back run start:dev
 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 로그인 |
 | `SOCIAL_REDIRECT_URIS` | 허용 redirect URI 쉼표 목록. 미설정 시 `development`·`test`는 `http://localhost:8081/auth/callback,http://localhost:3000/auth/social/callback`, 그 밖(미지정 포함)은 빈 목록 |
 | `LOGIN_MAX_FAILURES`, `LOGIN_IP_MAX_FAILURES`, `LOGIN_FAILURE_WINDOW_SECONDS` | 비밀번호 로그인 실패 제한. 기본 5회(IP+아이디)·20회(IP)·900초. [로그인 시도 제한](../_docs/api/01-identity/login.md#로그인-시도-제한) |
+| `TRUST_PROXY` | Express `trust proxy`. 요청 제한(로그인 시도, 재생 세션 발급, 분석 이벤트)이 보는 클라이언트 IP를 정한다. **미설정·`false`(기본)**: 직접 연결한 주소를 쓰고 `X-Forwarded-For`를 무시한다(위조 불가, 로컬·프록시 없는 배포). 로드밸런서·CDN 뒤에 배포하면 모든 요청이 그 주소로 보여 IP 한도를 모두가 나눠 쓰므로 운영에서는 반드시 설정한다: 신뢰할 프록시 수(예: 플랫폼 로드밸런서 하나면 `1`) 또는 프록시 주소·대역 쉼표 목록(`loopback`, `10.0.0.0/8` 등). `true`는 클라이언트가 보낸 값을 믿게 되므로 시작을 거부한다. 판단은 `src/common/http/clientIp.ts` |
 | `SOCIAL_NATIVE_RETURN_URI` | 네이티브 중계 후 앱으로 돌아갈 주소. 기본 `aivideo-av://auth/callback` |
 | `AD_REWARD_PROVIDER` | 광고 보상 확인 방식. `admob`(AdMob SSV 콜백이 검증될 때만 지급) 또는 `dev`(앱의 완료 요청만으로 지급). 미설정이면 `development`는 `dev`, 그 밖(미지정 포함)은 `admob`. `dev`는 `NODE_ENV=development`에서만 허용하며 다른 환경에서 지정하면 서버가 시작하지 않는다. [광고 보상](../_docs/api/05-economy/ad-rewards.md) |
 | `ADMOB_REWARDED_AD_UNIT_IDS` | SSV를 받을 AdMob 보상형 광고 단위 ID 쉼표 목록(`ca-app-pub-…/123` 또는 `/` 뒤 숫자). 운영 필수. 비우면 모든 SSV 지급을 거절하고 시작 시 경고 |
@@ -99,6 +100,23 @@ Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다.
 - 로컬 개발(`NODE_ENV=development`)은 기본 `AD_REWARD_PROVIDER=dev`라 AdMob 없이 앱의 개발용 광고 화면이나 테스트 광고로 끝까지 확인할 수 있다.
 - 운영은 `AD_REWARD_PROVIDER`를 비우거나 `admob`으로 두고 `ADMOB_REWARDED_AD_UNIT_IDS`를 채운다. AdMob 콘솔의 광고 단위 → 서버 측 확인 URL에 `https://{API 도메인}/ad-rewards/ssv/admob`을 등록한다. 서버는 Google 공개 키(`https://www.gstatic.com/admob/reward/verifier-keys.json`)를 받아야 하므로 이 주소로 나가는 HTTPS를 막지 않는다.
 - 운영 `ad_reward_offers`에는 광고 단위의 보상 수량과 같은 `reward_points`를 가진 보상만 활성화한다(SSV `reward_amount`가 다르면 거절). seed는 운영에서 실행되지 않으므로 운영 DB에 직접 넣는다. 예: `code=AD_REWARD_DEFAULT`, `reward_points=20`, `daily_limit=5`.
+
+## 분석 일별 집계
+
+관리자 지표(조회수·평균 시청 비율·완주율·구간 도달)의 일별 집계와 90일 지난 원본 삭제는 서버 안 타이머가 아니라 외부 스케줄러가 CLI로 실행한다. 규칙은 [분석 데이터 모델](../_docs/api/06-analytics/data-model-proposal.md#일별-집계-작업)을 따른다. 스키마는 마이그레이션 `AddPlaybackAnalytics20261204000000`(`playback_sessions`, `episode_daily_stats`, `episode_daily_reach`)이다.
+
+```powershell
+npm --prefix back run build
+$env:NODE_ENV = 'production'                                  # 로컬 개발 DB면 'development'
+npm --prefix back run analytics:daily                         # = node dist/analytics/analyticsDaily.js
+npm --prefix back run analytics:daily -- --date 2026-12-01   # 특정 KST 날짜만 다시 계산(삭제 안 함)
+```
+
+- **스케줄러 설정(운영자):** 매일 **00:10 KST**(= 15:10 UTC)에 `back/` 폴더에서 `node dist/analytics/analyticsDaily.js`를 한 번 실행한다. 예: cron `10 15 * * *`(서버 시간대 UTC) 또는 `CRON_TZ=Asia/Seoul` + `10 0 * * *`. 실행 환경에는 API와 같은 `NODE_ENV`·`DB_*` 값(`.env.production` 또는 환경 변수)이 필요하다. 아직 배포 환경에 등록되지 않았다.
+- 기본 실행은 KST 어제·그제·사흘 전(D-1~D-3)을 다시 계산하고, 만든 지 90일이 지난 `playback_sessions`를 1000행씩 지운다. 같은 날짜를 다시 실행해도 결과가 같으므로 실패하면 그냥 다시 실행한다.
+- 동시 실행은 MySQL 이름 잠금(`GET_LOCK('aivideo.analytics_daily', 0)`)으로 막는다. 종료 코드: 0 성공, 1 실패, 2 다른 실행이 잠금을 잡고 있어 아무것도 바꾸지 않음.
+- 하루를 넘겨 실행하지 못했으면 빠진 날짜를 `--date`로 하나씩 다시 계산한다. 90일이 지나 원본이 지워진 날짜는 다시 계산할 수 없다.
+- 탈퇴 사용자 원본 삭제는 탈퇴 기능과 함께 붙인다(`TODO(account withdrawal)`).
 
 ## Seed·마이그레이션
 
@@ -181,6 +199,7 @@ Harness의 작업별 검사·최종 전체 검증은 [플랜 규칙](../_docs/pl
 | 11. `watch-history` | 본인 STARTED 기록·0/30/31 페이지·동일 시각·숨김/미래/종류 오류 제외·FULL/PREVIEW 분리 | exclusive |
 | 12. `point-history` | 본인 원장·0/30/31 페이지·동일 시각·전체 거래 유형·회차 공개·인증/페이지 | exclusive |
 | 13. `subtitles` | 다국어 VTT/SRT·빈 자막·무료/유료 권한·숨김/미래 공개 조건·URL metadata | exclusive |
+| 14. `analytics` | 재생 세션 발급(익명·로그인, `no-store`, 프리뷰 없음)·이벤트 형식 400·잘못된 JWT 401·설치 ID 한도 429(`Retry-After`)·다른 설치 ID 차단·종료 뒤 이벤트 무시·재전송 동일·시계 보정(실행 후 DB 세션 행 확인) | shared |
 
 - 요청·assertion 원본은 suite별 컬렉션이며 `suites.mjs`가 선택·잠금을 관리한다. 기존 public 컬렉션은 사용하지 않는다. 응답·오류의 정확한 키를 검사하고 `pm.sendRequest` 응답은 collection event가 적용되지 않으므로 직접 assert한다.
 - 실행마다 컬렉션·환경을 전용 임시 디렉터리에 복사한다. credentials·JWT는 출력하거나 컬렉션에 저장하지 않는다. 서명 미디어는 URL metadata만 검사하며 다운로드하지 않는다.
@@ -207,7 +226,10 @@ managed 모드는 `.env.development`를 읽고 명시적인 비어 있지 않은
 | `saved-videos` | HOME_FEATURED에 연결한 실행 전용 공개 드라마·복제 이미지·PREVIEW·무료/유료 FULL. 무료 회차의 두 번째 FULL과 PREVIEW 진행률로 영상별 분리를 검증. 저장할 유료 FULL은 미구매인지 사전 확인 |
 | `watch-history` | 공개 드라마를 복제해 FULL 31개·PREVIEW·대체/유료 FULL·poster-only/image-less PREVIEW·숨김/미래/종류 오류 데이터 생성. PUT으로 0/30/31 경계를 검사한 뒤 해당 실행 기록만 같은 과거 UTC로 바꿔 두 번째 pass에서 `video_id DESC` 동률 순서·인증/입력 검증 |
 | `point-history` | 권한 사용자 31건·경계 사용자 30건·미권한 사용자 빈 원장. 동일/삽입순서와 다른 UTC·5가지 거래 유형·공개/숨김/미래 회차/드라마. 읽기 전후 지갑·원장·권한 snapshot 비교. 기존 공개 드라마의 제작사 ID만 읽기 전용 template으로 사용 |
+| `analytics` | 공개 프리뷰와 무료 회차가 있는 작품을 API에서 찾고, 10분 전에 발급한 것처럼 만든 세션 행 2개와 실행별 설치 ID 5개를 쓴다. 실행 뒤 세션 행의 설치 ID·시각·누적값을 확인하고, 그 세션·설치 ID의 행을 지운다 |
 | `subtitles` | 실행별 드라마·회차·FULL 영상·자막 행. 기존 공개 작품의 제작사 ID만 template으로 읽고, 새 미디어 객체는 업로드/다운로드하지 않음. 무료·유료의 en/SRT+ko/VTT, en-only, 빈 자막, 숨김/미래 회차와 작품을 검사하고 소유 행만 제거 |
+
+재생 API를 부르는 suite는 `playback_sessions` 행을 만든다. 로그인 세션은 fixture 사용자와 함께, 익명 세션은 실행 중 만들어졌고 이벤트를 받지 않은(`user_id`·`install_id`가 NULL) 행을 시간 기준으로 지운다. 같은 시간에 개발 앱에서 익명으로 열고 재생하지 않은 세션도 함께 지워질 수 있다(조회가 아닌 행).
 
 UUID는 삽입 전에 기록한다. 정리는 소유한 user/video 쌍·콘텐츠만 제거하고 Refresh 이력·권한·저장·진행률·거래·지갑을 정리한 후 사용자를 삭제한다. 숨김 영상 DELETE 성공은 fixture 제거 전에 확인한다.
 

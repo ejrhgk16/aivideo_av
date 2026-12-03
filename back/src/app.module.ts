@@ -11,6 +11,7 @@ import { EconomyModule } from './economy/economy.module.js';
 import { ProgrammingModule } from './programming/programming.module.js';
 import { IdentityModule } from './identity/identity.module.js';
 import { PlaybackModule } from './playback/playback.module.js';
+import { AnalyticsModule } from './analytics/analytics.module.js';
 import { AllExceptionFilter } from './common/error/error.filter.js';
 
 @Module({
@@ -27,6 +28,7 @@ import { AllExceptionFilter } from './common/error/error.filter.js';
     ProgrammingModule,
     IdentityModule,
     PlaybackModule,
+    AnalyticsModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_FILTER, useClass: AllExceptionFilter }],

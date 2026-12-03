@@ -80,6 +80,8 @@ export type EpisodePlaybackResponse = {
   episodeNumber: number;
   durationMs: number;
   subtitles: PlaybackSubtitle[];
+  /** Analytics session for this playback; null when the client IP exceeded the session issue limit. */
+  playbackSessionId: string | null;
 };
 
 export type PreviewPlaybackResponse = {

@@ -54,7 +54,7 @@
         "pm.test('Anonymous free playback succeeds', () => pm.response.to.have.status(200));",
         "const body = pm.response.json();",
         "pm.test('Playback retains its public response keys and returns sorted subtitle metadata', () => {",
-        "  pm.expect(Object.keys(body).sort()).to.eql(['durationMs','episodeNumber','isSaved','subtitles','title','url','videoUuid'].sort());",
+        "  pm.expect(Object.keys(body).sort()).to.eql(['durationMs','episodeNumber','isSaved','playbackSessionId','subtitles','title','url','videoUuid'].sort());",
         "  pm.expect(body.durationMs).to.be.a('number'); pm.expect(body.episodeNumber).to.be.a('number'); pm.expect(body.isSaved).to.equal(false);",
         "  pm.expect(body.url).to.match(/^https:\\/\\/[^/]+\\.s3\\.[^/]+\\.amazonaws\\.com\\//); pm.expect(body.url).to.match(/[?&]X-Amz-Expires=3600(?:&|$)/);",
         "  pm.expect(body.subtitles.map(item => item.languageCode)).to.eql(['en','ko']);",

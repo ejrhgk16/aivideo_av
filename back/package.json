@@ -16,6 +16,7 @@
     "start:prod": "node dist/main",
     "db:seed": "npm run build && node scripts/developmentEnv.mjs node dist/common/database/seed.js",
     "db:hash-passwords": "npm run build && node dist/common/database/hashPasswords.js",
+    "analytics:daily": "node dist/analytics/analyticsDaily.js",
     "db:migration:show": "typeorm migration:show -d dist/common/database/dataSource.js",
     "db:migration:run": "typeorm migration:run -d dist/common/database/dataSource.js",
     "db:migration:revert": "typeorm migration:revert -d dist/common/database/dataSource.js",

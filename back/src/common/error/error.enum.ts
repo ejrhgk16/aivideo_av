@@ -8,6 +8,7 @@ export enum ErrorCodeEnum {
   HttpPayloadTooLarge = 'HTTP_PAYLOAD_TOO_LARGE',
   HttpUnsupportedMediaType = 'HTTP_UNSUPPORTED_MEDIA_TYPE',
   HttpUnprocessableEntity = 'HTTP_UNPROCESSABLE_ENTITY',
+  HttpTooManyRequests = 'HTTP_TOO_MANY_REQUESTS',
   HttpServiceUnavailable = 'HTTP_SERVICE_UNAVAILABLE',
   InvalidLoginInput = 'AUTH_INVALID_LOGIN_INPUT',
   LoginFailed = 'AUTH_LOGIN_FAILED',

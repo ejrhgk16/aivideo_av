@@ -55,6 +55,9 @@ const expectedTableNames = new Set([
   'point_purchase_orders',
   'point_transactions',
   'wallets',
+  'playback_sessions',
+  'episode_daily_stats',
+  'episode_daily_reach',
 ]);
 
 const metadataStorage = getMetadataArgsStorage();
@@ -88,7 +91,7 @@ describe('AI DRAMA entity registry', () => {
       return table.name;
     });
 
-    expect(tableNames).toHaveLength(26);
+    expect(tableNames).toHaveLength(29);
     expect(new Set(tableNames).size).toBe(tableNames.length);
     expect(new Set(tableNames)).toEqual(expectedTableNames);
   });

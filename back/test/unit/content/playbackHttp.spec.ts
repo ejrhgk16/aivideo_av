@@ -52,6 +52,7 @@ describe('playback HTTP responses in production', () => {
   let app: INestApplication;
   let baseUrl: string;
   const signer = { createSignedGetUrl: vi.fn(async (key: string) => `https://signed.example/${key}?X-Amz-Expires=3600`) };
+  const sessions = { issue: vi.fn(async () => '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a') };
 
   beforeAll(async () => {
     vi.stubEnv('NODE_ENV', 'production');
@@ -59,7 +60,7 @@ describe('playback HTTP responses in production', () => {
     const repo = () => ({});
     const service = new PublicCatalogService(
       repo() as never, repo() as never, repo() as never, repo() as never, repo() as never, repo() as never,
-      episodeRepository(rows) as never, repo() as never, signer as never,
+      episodeRepository(rows) as never, repo() as never, signer as never, sessions as never,
     );
     const moduleRef = await Test.createTestingModule({
       controllers: [PublicCatalogController],
@@ -85,6 +86,7 @@ describe('playback HTTP responses in production', () => {
 
   afterEach(() => {
     signer.createSignedGetUrl.mockClear();
+    sessions.issue.mockClear();
     vi.restoreAllMocks();
   });
 
@@ -101,7 +103,9 @@ describe('playback HTTP responses in production', () => {
       const response = await get(path, user);
       expect(response.status).toBe(200);
       expect(response.headers.get('cache-control')).toBe('no-store');
-      expect((await response.json()).url).toBe('https://signed.example/episode.mp4?X-Amz-Expires=3600');
+      const body = await response.json();
+      expect(body.url).toBe('https://signed.example/episode.mp4?X-Amz-Expires=3600');
+      expect(body.playbackSessionId).toBe('9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a');
     }
     expect(Reflect.getMetadata(HEADERS_METADATA, PublicCatalogController.prototype.getDramaPreviewPlayback))
       .toEqual([{ name: 'Cache-Control', value: 'no-store' }]);
@@ -118,6 +122,7 @@ describe('playback HTTP responses in production', () => {
     expect(response.status).toBe(status);
     expect(await response.json()).toMatchObject({ errorCode, statusCode: status });
     expect(signer.createSignedGetUrl).not.toHaveBeenCalled();
+    expect(sessions.issue).not.toHaveBeenCalled();
   });
 
   it('returns the documented 503 when signing is unavailable', async () => {
@@ -128,5 +133,6 @@ describe('playback HTTP responses in production', () => {
 
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ errorCode: 'HTTP_SERVICE_UNAVAILABLE', statusCode: 503 });
+    expect(sessions.issue).not.toHaveBeenCalled();
   });
 });

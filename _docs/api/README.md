@@ -14,6 +14,6 @@ AI DRAMA 백엔드 REST API의 현재 계약을 도메인별로 기록한다. �
 | [03-programming](03-programming/README.md) | 홈·랭킹·추천 편성 |
 | [04-playback](04-playback/README.md) | 저장·시청 진행·재생 |
 | [05-economy](05-economy/README.md) | 포인트 잔액·이용 내역·회차 구매·광고 보상 |
-| [06-analytics](06-analytics/README.md) | 관리자 지표용 빼꼼 노출·본편 재생 이벤트 수집(제안) |
+| [06-analytics](06-analytics/README.md) | 관리자 지표용 본편 재생 이벤트 수집(1단계 구현)·빼꼼 노출(2단계 예정) |
 
-현재 identity 도메인은 로그인·Google/카카오/네이버 소셜 로그인·첫 이용 설정·갱신·로그아웃 API를, content와 programming 도메인은 공개 콘텐츠 조회 API를 제공한다. Economy는 본인 포인트 잔액·이용 내역 조회, 회차 구매, 광고 보상(AdMob SSV) API를 제공한다. 결제 충전 API는 아직 구현되지 않았다. Analytics는 관리자 지표용 이벤트 수집 계약 제안이며 아직 구현되지 않았다.
+현재 identity 도메인은 로그인·Google/카카오/네이버 소셜 로그인·첫 이용 설정·갱신·로그아웃 API를, content와 programming 도메인은 공개 콘텐츠 조회 API를 제공한다. Economy는 본인 포인트 잔액·이용 내역 조회, 회차 구매, 광고 보상(AdMob SSV) API를 제공한다. 결제 충전 API는 아직 구현되지 않았다. Analytics는 관리자 지표용 이벤트 수집 API(`POST /analytics/events`)를 제공한다. 1단계로 본편 재생 지표(조회수·평균 시청 비율·완주율·구간 도달)를 수집·일별 집계하며, 빼꼼 노출(노출수·조회율)은 2단계에서 붙인다.

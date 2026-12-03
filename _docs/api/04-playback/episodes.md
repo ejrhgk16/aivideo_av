@@ -32,6 +32,7 @@
 - 응답에는 성공·오류와 관계없이 `Cache-Control: no-store`를 설정한다. 서명 URL이 담긴 응답을 프록시·브라우저가 저장하지 않게 하기 위해서다.
 - 서버의 `AWS_REGION`·`S3_BUCKET`이 없거나 AWS 자격 증명을 읽지 못하는 등 서명 URL을 만들 수 없으면 `HTTP_SERVICE_UNAVAILABLE`(503)이다. 원인은 서버 로그에만 남긴다(예: `Cannot sign media URL: S3_BUCKET is not set`, `Cannot sign media URL: AWS credentials unavailable`). 자격 증명 값과 SDK 오류 메시지는 로그·응답에 남기지 않는다.
 - 자막 URL은 본편 영상과 같은 공개·구매 권한 검사를 통과한 뒤 발급한다. 회차에 자막이 없으면 `subtitles`는 빈 배열이다.
+- URL을 발급한 요청마다 관리자 지표용 재생 세션을 하나 만들고 `playbackSessionId`로 돌려준다([재생 세션 ID 발급](../06-analytics/events.md#재생-세션-id-발급)). 서명 실패(503)를 포함한 오류 응답에서는 만들지 않는다. 같은 클라이언트 IP가 1분 안에 60개를 넘게 발급받으면 세션을 만들지 않고 `null`을 주며 URL은 그대로 발급한다. 프리뷰 재생 API는 세션을 만들지 않는다.
 
 #### 200 Response
 
@@ -43,6 +44,7 @@
   "title": "첫 번째 이야기",
   "episodeNumber": 1,
   "durationMs": 420000,
+  "playbackSessionId": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a",
   "subtitles": [
     {
       "languageCode": "en",
@@ -63,6 +65,7 @@
 `durationMs`는 선택된 `FULL` 영상의 재생 시간(밀리초)이다.
 `videoUuid`는 선택된 FULL 영상의 공개 UUID다. `isSaved`는 선택적 JWT 사용자 저장 여부이며 익명 요청에서는 `false`다.
 `title`과 `episodeNumber`는 `episodes`에서, `durationMs`와 서명에 사용하는 `storage_key`는 조인된 `content_videos` 행에서 가져온다. 작품 공개 여부는 조인된 `dramas` 행에서 확인한다.
+`playbackSessionId`는 이 재생의 지표용 세션 UUID v4 또는 `null`(IP 발급 한도 초과)이다. 앱은 재생 이벤트([분석 이벤트 수집](../06-analytics/events.md))에만 쓰며 `null`이면 그 재생의 이벤트를 보내지 않는다. 세션 행에는 선택된 FULL 영상·회차·작품, `durationMs`, 선택적 JWT 사용자(익명은 NULL), 발급 시각이 저장된다.
 `subtitles`는 `languageCode` 오름차순의 모든 등록 자막이며 각 항목은 `languageCode`, `format`(`VTT` 또는 `SRT`), `url`만 포함한다. 언어 코드는 저장된 값을 그대로 반환한다. 자막 UUID·내부 ID·`storage_key`는 반환하지 않는다. 각 자막 URL도 본편과 같은 비공개 버킷 객체의 S3 GET 서명 URL이며 3600초 후 만료된다. 조회는 회차 내부 숫자 ID로 연결하고, 공개 및 구매 권한 검사에 실패하면 자막 URL을 반환하지 않는다.
 
 #### 401 Response

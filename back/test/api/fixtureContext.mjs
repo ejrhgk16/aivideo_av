@@ -14,11 +14,15 @@ const USER_STATE_TABLES = [
   ['user_saved_videos', 'user_id'],
   ['user_watch_progress', 'user_id'],
   ['ad_reward_claims', 'user_id'],
+  ['playback_sessions', 'user_id'],
   ['point_transactions', 'wallet_user_id'],
   ['wallets', 'user_id'],
 ];
 
 export function createFixtureContext({ db, suite, baseUrl, runId = randomUUID() }) {
+  // Playback API calls issue analytics sessions. Logged-in ones are removed with their fixture user; anonymous ones
+  // carry no owner, so rows issued during this run that never received an event are removed by time.
+  const playbackSessionsSince = new Date(Date.now() - 1000);
   const ownedUserUuids = [];
   const ownedUserIds = [];
   const userUuids = [];
@@ -117,6 +121,14 @@ export function createFixtureContext({ db, suite, baseUrl, runId = randomUUID() 
         } catch (error) {
           errors.push(error);
         }
+      }
+      try {
+        await db.execute(
+          'DELETE FROM playback_sessions WHERE user_id IS NULL AND install_id IS NULL AND created_at >= ?',
+          [playbackSessionsSince],
+        );
+      } catch (error) {
+        errors.push(error);
       }
       if (errors.length) throw new AggregateError(errors, 'Could not clean every owned API user fixture.');
       cleaned = true;
