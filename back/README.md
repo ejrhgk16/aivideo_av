@@ -39,6 +39,27 @@ npm --prefix back run start:dev
 
 DB 저장·비교와 API 전달은 UTC다. 세션 시간대·드라이버·기존 기본값 확인은 [DB 시간 규칙](../_docs/AI_DRAMA_data_model/00-overview/common-rules.md#시간-저장비교-기준)을 따른다.
 
+## 운영 배포 체크리스트
+
+배포 전 위에서 아래 순서로 확인한다. 값은 `.env.production`이나 배포 환경 변수에만 넣고 저장소·채팅·로그에 남기지 않는다.
+
+| 순서 | 항목 | 확인 기준 |
+| --- | --- | --- |
+| 1 | 배포 브랜치 | 운영은 `main`에서만 빌드·배포한다. `dev`는 통합 브랜치이며 `dev` → `main` PR 병합 후 `main`에서 build·lint·test가 통과한 커밋만 배포한다 |
+| 2 | `NODE_ENV=production` | 프로세스 환경에 명시한다. 미지정도 운영으로 취급하지만 명시를 필수로 운영한다. `development`면 가짜 소셜 로그인·개발용 광고 보상·`DB_SYNCHRONIZE`가 켜진다 |
+| 3 | `TRUST_PROXY` | 로드밸런서·CDN 뒤면 신뢰할 프록시 수(1개면 `1`) 또는 프록시 대역. 비우면 모든 사용자가 같은 IP로 보여 로그인·재생 세션·분석 이벤트 IP 한도를 함께 쓴다. `true`는 시작 거부 |
+| 4 | JWT 키 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`을 개발과 다른 무작위 값으로. [인증 문서](../_docs/api/00-overview/authentication.md) |
+| 5 | AWS·S3 | `AWS_REGION`, `S3_BUCKET`, 자격 증명(액세스 키 또는 IAM 역할, `s3:GetObject`). 버킷은 비공개 유지, 버킷 CORS에 앱 origin `GET`·`HEAD` 허용. 없으면 재생 API 503 |
+| 6 | 소셜 로그인 키 | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`(`KAKAO_CLIENT_SECRET`은 활성화 시), `NAVER_CLIENT_ID`/`NAVER_CLIENT_SECRET`. 키가 없는 제공자는 운영에서 503(가짜 제공자는 개발 전용) |
+| 7 | `SOCIAL_REDIRECT_URIS` | 운영 앱 콜백(`https://{앱 도메인}/auth/callback`)과 API 콜백(`https://{API 도메인}/auth/social/callback`)을 쉼표로. 운영 기본값은 빈 목록이라 비우면 소셜 로그인 불가. 각 제공자 콘솔 redirect URI와 정확히 일치 |
+| 8 | `WEB_CORS_ORIGINS` | 운영 웹 앱 origin만 |
+| 9 | 광고 보상 | `AD_REWARD_PROVIDER` 비움 또는 `admob`, `ADMOB_REWARDED_AD_UNIT_IDS`, 운영 DB `ad_reward_offers` 행. [광고 보상 설정](#광고-보상-설정) |
+| 10 | DB 백업 | 마이그레이션 전에 복원 가능한 백업을 만들고 복원 절차를 확인한다. 백업은 저장소 밖에 둔다 |
+| 11 | 마이그레이션 | `DB_SYNCHRONIZE=false` 확인 → `build` → `db:migration:show` → `db:migration:run`. 평문 비밀번호를 scrypt로 바꾸는 `HashUserPasswords20261203000000`은 **되돌릴 수 없으므로 반드시 10번 백업 후** 새 코드 배포와 같은 때에 실행한다(코드만 먼저 배포하면 평문 계정 로그인 실패). [비밀번호 해시 이관](#비밀번호-해시-이관) |
+| 12 | 서버 시작 | `start:prod` 후 로그에 설정 오류가 없는지, 재생·로그인이 되는지 확인 |
+| 13 | 일별 집계 예약 | 매일 00:10 KST에 `node dist/analytics/analyticsDaily.js`. [분석 일별 집계](#분석-일별-집계) |
+| 14 | seed 미실행 | `db:seed`는 운영에서 실행하지 않는다(개발 계정·포인트 생성, 운영 `NODE_ENV`에서는 거부) |
+
 ## 소셜 로그인 설정
 
 Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다. 계약은 [소셜 로그인 API](../_docs/api/01-identity/social-login.md)를 따른다. 제공자 키는 백엔드 환경 파일에만 넣고 프론트(`EXPO_PUBLIC_*`)에는 넣지 않는다. 요청 범위는 제공자 사용자 ID와 선택 닉네임뿐이며 이메일은 받지 않는다.
