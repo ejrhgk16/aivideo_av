@@ -12,8 +12,11 @@ import {
   InvalidTokenException,
   InvalidTokenInputException,
   InvalidLoginInputException,
+  LoginFailedException,
+  TooManyLoginAttemptsException,
 } from '../common/error/error.customExceptions.js';
 import { clearRefreshCookie, readRefreshCookie, usesRefreshCookie, webSession } from './refreshCookie.js';
+import { LoginAttemptLimiter } from './loginAttemptLimiter.js';
 import { LoginService } from './loginService.js';
 import { TokenService } from './tokenService.js';
 import type { NativeSessionResponse, WebSessionResponse } from './identityResponses.js';
@@ -23,6 +26,7 @@ export class LoginController {
   constructor(
     private readonly loginService: LoginService,
     private readonly tokenService: TokenService,
+    private readonly loginAttempts: LoginAttemptLimiter,
   ) {}
 
   @Post('login')
@@ -49,7 +53,23 @@ export class LoginController {
       throw new InvalidLoginInputException();
     }
 
-    const session = await this.loginService.login({ loginId: input.loginId, password: input.password });
+    // Without an Express "trust proxy" setting this is the direct peer address, not X-Forwarded-For.
+    const ip = request.ip ?? request.socket?.remoteAddress ?? 'unknown';
+    const retryAfter = this.loginAttempts.retryAfterSeconds(ip, input.loginId);
+    if (retryAfter > 0) {
+      response.setHeader('Retry-After', String(retryAfter));
+      throw new TooManyLoginAttemptsException();
+    }
+
+    let session: NativeSessionResponse;
+    this.loginAttempts.recordAttempt(ip, input.loginId);
+    try {
+      session = await this.loginService.login({ loginId: input.loginId, password: input.password });
+    } catch (error) {
+      if (!(error instanceof LoginFailedException)) this.loginAttempts.cancelAttempt(ip, input.loginId);
+      throw error;
+    }
+    this.loginAttempts.recordSuccess(ip, input.loginId);
     return cookieMode ? webSession(session, response) : session;
   }
 

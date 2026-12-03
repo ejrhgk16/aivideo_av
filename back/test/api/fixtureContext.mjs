@@ -1,4 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, scryptSync } from 'node:crypto';
+
+/** Same stored format as back/src/identity/passwordHash.ts: scrypt$N$r$p$saltBase64$hashBase64. */
+export function hashFixturePassword(password) {
+  const salt = randomBytes(16);
+  const key = scryptSync(password.normalize('NFC'), salt, 32, { N: 16384, r: 8, p: 1 });
+  return ['scrypt', 16384, 8, 1, salt.toString('base64'), key.toString('base64')].join('$');
+}
 
 const USER_STATE_TABLES = [
   ['refresh_tokens', 'auth_session_id', 'auth_sessions'],
@@ -34,7 +41,7 @@ export function createFixtureContext({ db, suite, baseUrl, runId = randomUUID() 
       const [result] = await db.execute(
         `INSERT INTO users (uuid, login_id, password, account_type, status, display_name, production_company_id)
          VALUES (?, ?, ?, ?, 'ACTIVE', 'API test', NULL)`,
-        [uuid, loginId, password, accountType],
+        [uuid, loginId, hashFixturePassword(password), accountType],
       );
       const userId = result.insertId;
       ownedUserIds.push(userId);

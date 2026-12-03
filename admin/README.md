@@ -20,7 +20,7 @@ AI DRAMA 관리자 웹. Next.js(App Router)이며 백엔드와 같은 MySQL DB(`
 
 ## 로그인
 
-- `users`에서 `account_type = 'OPERATOR'`, `status = 'ACTIVE'`인 계정만 들어온다. 링크로 열 수 있게 하려고 비밀번호가 12자 미만이면 거절한다. 개발 시드 `admin/admin`은 이 화면에 들어오지 못한다.
+- `users`에서 `account_type = 'OPERATOR'`, `status = 'ACTIVE'`인 계정만 들어온다. 링크로 열 수 있게 하려고 비밀번호가 12자 미만이면 거절한다. 개발 시드 `admin/admin`은 이 화면에 들어오지 못한다. 비밀번호는 백엔드가 저장한 scrypt 해시와 비교한다(`src/lib/password.ts`, 형식은 [로그인 API](../_docs/api/01-identity/login.md#비밀번호-저장)). 평문이 남은 행으로는 로그인할 수 없으므로 먼저 백엔드의 [비밀번호 해시 이관](../back/README.md#비밀번호-해시-이관)을 실행한다.
 - 세션은 `ADMIN_SESSION_SECRET`으로 서명한 HttpOnly 쿠키이며 8시간 뒤 만료된다. 요청마다 계정 상태를 다시 확인한다.
 
 ## 업로드

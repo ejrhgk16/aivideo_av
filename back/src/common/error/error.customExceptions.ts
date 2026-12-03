@@ -14,6 +14,12 @@ export class LoginFailedException extends BaseException {
   }
 }
 
+export class TooManyLoginAttemptsException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.TooManyLoginAttempts, 'TooManyLoginAttempts', HttpStatus.TOO_MANY_REQUESTS);
+  }
+}
+
 export class InvalidTokenInputException extends BaseException {
   constructor() {
     super(ErrorCodeEnum.InvalidTokenInput, 'InvalidTokenInput', HttpStatus.BAD_REQUEST);

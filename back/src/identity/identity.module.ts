@@ -8,6 +8,7 @@ import { AuthSession, RefreshToken, User, UserSocialAccount, UserTermsAgreement 
 import { JwtAuthGuard } from './jwtAuthGuard.js';
 import { OptionalJwtAuthGuard } from './optionalJwtAuthGuard.js';
 import { JwtStrategy } from './jwtStrategy.js';
+import { LoginAttemptLimiter } from './loginAttemptLimiter.js';
 import { LoginController } from './loginController.js';
 import { LoginService } from './loginService.js';
 import { OnboardingController } from './onboardingController.js';
@@ -33,7 +34,7 @@ import { TokenService } from './tokenService.js';
     }),
   ],
   controllers: [LoginController, SocialLoginController, OnboardingController],
-  providers: [LoginService, SocialLoginService, OnboardingService, TokenService, JwtStrategy, JwtAuthGuard, OptionalJwtAuthGuard],
+  providers: [LoginService, LoginAttemptLimiter, SocialLoginService, OnboardingService, TokenService, JwtStrategy, JwtAuthGuard, OptionalJwtAuthGuard],
   exports: [JwtAuthGuard, OptionalJwtAuthGuard, PassportModule],
 })
 export class IdentityModule {}

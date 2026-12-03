@@ -1,11 +1,17 @@
 import { HTTP_CODE_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { describe, expect, it, vi } from 'vitest';
 import { ForbiddenException } from '@nestjs/common';
-import { InvalidLoginInputException, LoginFailedException } from '../../src/common/error/error.customExceptions.js';
+import {
+  InvalidLoginInputException,
+  LoginFailedException,
+  TooManyLoginAttemptsException,
+} from '../../src/common/error/error.customExceptions.js';
+import { LoginAttemptLimiter } from '../../src/identity/loginAttemptLimiter.js';
 import { LoginController } from '../../src/identity/loginController.js';
 import { LoginService } from '../../src/identity/loginService.js';
+import { hashPassword } from '../../src/identity/passwordHash.js';
 
-function createController() {
+function createController(env: Record<string, string> = {}) {
   const loginService = { login: vi.fn().mockResolvedValue({ uuid: 'user-uuid', refreshToken: 'refresh' }) };
   const tokenService = { refresh: vi.fn(), logout: vi.fn() };
   const response = {
@@ -14,12 +20,14 @@ function createController() {
     clearCookie: vi.fn(),
     status: vi.fn(),
   };
-  const request = (headers: Record<string, string> = {}, cookie?: string) => ({
+  const request = (headers: Record<string, string> = {}, cookie?: string, ip = '203.0.113.7') => ({
     get: (name: string) => headers[name],
     headers: { cookie },
+    ip,
   });
+  const limiter = new LoginAttemptLimiter({ get: (name: string) => env[name] } as never);
   return {
-    controller: new LoginController(loginService as never, tokenService as never),
+    controller: new LoginController(loginService as never, tokenService as never, limiter),
     loginService,
     tokenService,
     response,
@@ -90,6 +98,55 @@ describe('LoginController', () => {
     expect(tokenService.refresh).not.toHaveBeenCalled();
   });
 
+  it('answers 429 with Retry-After after five failed attempts without checking the password again', async () => {
+    const { controller, loginService, request, response } = createController();
+    loginService.login.mockRejectedValue(new LoginFailedException());
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(controller.login({ loginId: 'Victim', password: 'guess' }, request(), response as never))
+        .rejects.toBeInstanceOf(LoginFailedException);
+    }
+
+    const blocked = controller.login({ loginId: ' victim ', password: 'guess' }, request(), response as never);
+    await expect(blocked).rejects.toBeInstanceOf(TooManyLoginAttemptsException);
+    await expect(blocked).rejects.toMatchObject({ errorCode: 'AUTH_TOO_MANY_LOGIN_ATTEMPTS', statusCode: 429 });
+    expect(loginService.login).toHaveBeenCalledTimes(5);
+    expect(response.setHeader).toHaveBeenCalledWith('Retry-After', '900');
+
+    loginService.login.mockResolvedValue({ uuid: 'other-uuid', refreshToken: 'refresh' });
+    await expect(controller.login({ loginId: 'victim', password: 'right' }, request({}, undefined, '198.51.100.1'), response as never))
+      .resolves.toMatchObject({ uuid: 'other-uuid' });
+    await expect(controller.login({ loginId: 'someone-else', password: 'right' }, request(), response as never))
+      .resolves.toMatchObject({ uuid: 'other-uuid' });
+  });
+
+  it('resets the failure count after a successful login and never counts successes', async () => {
+    const { controller, loginService, request, response } = createController();
+    for (let round = 0; round < 3; round += 1) {
+      loginService.login.mockRejectedValue(new LoginFailedException());
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        await expect(controller.login({ loginId: 'user', password: 'typo' }, request(), response as never))
+          .rejects.toBeInstanceOf(LoginFailedException);
+      }
+      loginService.login.mockResolvedValue({ uuid: 'user-uuid', refreshToken: 'refresh' });
+      await expect(controller.login({ loginId: 'user', password: 'right' }, request(), response as never))
+        .resolves.toMatchObject({ uuid: 'user-uuid' });
+    }
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      await controller.login({ loginId: 'user', password: 'right' }, request(), response as never);
+    }
+    expect(response.setHeader).not.toHaveBeenCalledWith('Retry-After', expect.anything());
+  });
+
+  it('does not count invalid input or server errors as failed attempts', async () => {
+    const { controller, loginService, request, response } = createController({ LOGIN_MAX_FAILURES: '1' });
+    await expect(controller.login({ loginId: 'user', password: '' }, request(), response as never))
+      .rejects.toBeInstanceOf(InvalidLoginInputException);
+    loginService.login.mockRejectedValueOnce(new Error('database down'));
+    await expect(controller.login({ loginId: 'user', password: 'pw' }, request(), response as never)).rejects.toThrow('database down');
+    await expect(controller.login({ loginId: 'user', password: 'pw' }, request(), response as never))
+      .resolves.toMatchObject({ uuid: 'user-uuid' });
+  });
+
   it('registers POST /auth/login with HTTP 200 and no controller-local filter', () => {
     expect(Reflect.getMetadata(PATH_METADATA, LoginController)).toBe('auth');
     expect(Reflect.getMetadata(PATH_METADATA, LoginController.prototype.login)).toBe('login');
@@ -117,13 +174,14 @@ function createLoginService(result: object | undefined) {
 }
 
 describe('LoginService', () => {
-  it('checks credentials and active status in one wallet join and returns only the public login data', async () => {
+  it('checks the hashed password and active status in one wallet join and returns only the public login data', async () => {
     const row = {
       uuid: 'public-uuid',
       id: 17,
       displayName: 'Admin',
       accountType: 'OPERATOR',
       availablePoints: 42,
+      passwordHash: await hashPassword('provided-password'),
     };
     const { service, query, tokenService } = createLoginService(row);
 
@@ -141,14 +199,29 @@ describe('LoginService', () => {
     expect(query.leftJoin).toHaveBeenCalledTimes(1);
     expect(query.leftJoin.mock.calls[0][2]).toBe('wallet.userId = user.id');
     expect(query.where).toHaveBeenCalledWith('user.loginId = :loginId', { loginId: 'provided-id' });
-    expect(query.andWhere).toHaveBeenCalledWith(
-      'CAST(user.password AS BINARY) = CAST(:password AS BINARY)',
-      { password: 'provided-password' },
-    );
     expect(query.andWhere).toHaveBeenCalledWith('user.status = :status', { status: 'ACTIVE' });
+    expect(JSON.stringify(query.where.mock.calls.concat(query.andWhere.mock.calls))).not.toContain('provided-password');
+    expect(query.addSelect).toHaveBeenCalledWith('user.password', 'passwordHash');
     const selectedFields = query.select.mock.calls.concat(query.addSelect.mock.calls).flat();
-    expect(selectedFields.join(' ')).not.toContain('password');
     expect(selectedFields.join(' ')).toContain('user.id');
+  });
+
+  it('rejects a wrong password for an existing user without issuing tokens', async () => {
+    const { service, tokenService } = createLoginService({
+      uuid: 'public-uuid', id: 17, displayName: null, accountType: 'MEMBER', availablePoints: 0,
+      passwordHash: await hashPassword('right-password'),
+    });
+
+    await expect(service.login({ loginId: 'id', password: 'wrong-password' })).rejects.toBeInstanceOf(LoginFailedException);
+    expect(tokenService.generateTokens).not.toHaveBeenCalled();
+  });
+
+  it('rejects a row that still holds a plaintext password, even when the input matches it', async () => {
+    const { service } = createLoginService({
+      uuid: 'public-uuid', id: 17, displayName: null, accountType: 'MEMBER', availablePoints: 0, passwordHash: 'admin',
+    });
+
+    await expect(service.login({ loginId: 'admin', password: 'admin' })).rejects.toBeInstanceOf(LoginFailedException);
   });
 
   it.each([null, 0, 17])('normalizes wallet balance %s', async (availablePoints) => {
@@ -158,6 +231,7 @@ describe('LoginService', () => {
       displayName: null,
       accountType: 'MEMBER',
       availablePoints,
+      passwordHash: await hashPassword('password'),
     });
 
     await expect(service.login({ loginId: 'id', password: 'password' })).resolves.toMatchObject({

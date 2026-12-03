@@ -1,11 +1,11 @@
 import "server-only";
 
-import { timingSafeEqual } from "node:crypto";
 import type { RowDataPacket } from "mysql2";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { db } from "@/lib/db";
+import { verifyPassword } from "@/lib/password";
 import {
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
@@ -45,13 +45,7 @@ export async function requireOperator(): Promise<Operator> {
   return operator;
 }
 
-function sameText(left: string, right: string) {
-  const a = Buffer.from(left);
-  const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-/** users.password is stored as plain text in the current development phase (see the users table doc). */
+/** users.password holds the backend's scrypt hash; see src/lib/password.ts. */
 export async function signIn(loginId: string, password: string): Promise<boolean> {
   if (password.length < MIN_OPERATOR_PASSWORD_LENGTH) return false;
   const [rows] = await db.query<RowDataPacket[]>(
@@ -59,7 +53,8 @@ export async function signIn(loginId: string, password: string): Promise<boolean
     [loginId],
   );
   const user = rows[0];
-  if (!user || typeof user.password !== "string" || !sameText(user.password, password)) return false;
+  const stored = typeof user?.password === "string" ? user.password : null;
+  if (!(await verifyPassword(password, stored)) || !user) return false;
   (await cookies()).set(SESSION_COOKIE, createSessionToken(user.uuid, sessionSecret(), Date.now()), {
     httpOnly: true,
     sameSite: "lax",

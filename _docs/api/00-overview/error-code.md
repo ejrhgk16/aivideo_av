@@ -21,6 +21,7 @@
 | --- | --- |
 | `AUTH_INVALID_LOGIN_INPUT` | 로그인 정보를 확인해 주세요. |
 | `AUTH_LOGIN_FAILED` | 아이디 또는 비밀번호를 확인해 주세요. |
+| `AUTH_TOO_MANY_LOGIN_ATTEMPTS` | 로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요. |
 | `AUTH_INVALID_TOKEN_INPUT` | 인증 요청을 확인해 주세요. |
 | `AUTH_INVALID_TOKEN` | 로그인이 만료됐어요. 다시 로그인해 주세요. |
 | `AUTH_INVALID_SOCIAL_LOGIN_INPUT` | 로그인 요청을 확인해 주세요. |

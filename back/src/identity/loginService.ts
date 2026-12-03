@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Wallet } from '../economy/entities/index.js';
 import { LoginFailedException } from '../common/error/error.customExceptions.js';
 import { User } from './entities/index.js';
+import { verifyPassword } from './passwordHash.js';
 import type { NativeSessionResponse } from './identityResponses.js';
 import { TokenService } from './tokenService.js';
 
@@ -28,10 +29,8 @@ export class LoginService {
       .addSelect('user.displayName', 'displayName')
       .addSelect('user.accountType', 'accountType')
       .addSelect('wallet.availablePoints', 'availablePoints')
+      .addSelect('user.password', 'passwordHash')
       .where('user.loginId = :loginId', { loginId: input.loginId })
-      .andWhere('CAST(user.password AS BINARY) = CAST(:password AS BINARY)', {
-        password: input.password,
-      })
       .andWhere('user.status = :status', { status: 'ACTIVE' })
       .getRawOne<{
         uuid: string;
@@ -39,9 +38,11 @@ export class LoginService {
         displayName: string | null;
         accountType: string;
         availablePoints: number | null;
+        passwordHash: string | null;
       }>();
 
-    if (!row) {
+    // verifyPassword runs scrypt against a dummy hash when the user is missing, so timing hides existence.
+    if (!(await verifyPassword(input.password, row?.passwordHash)) || !row) {
       throw new LoginFailedException();
     }
 
