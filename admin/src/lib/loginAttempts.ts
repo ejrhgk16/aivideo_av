@@ -34,26 +34,25 @@ export class LoginAttemptLimiter {
 
   constructor(private readonly limits: LoginLimits) {}
 
-  /** Seconds until this IP + loginId may try again; 0 when the attempt is allowed. */
-  retryAfterSeconds(ip: string, loginId: string, now = Date.now()): number {
-    const blockedUntil = Math.max(
-      this.blockedUntil(accountKey(ip, loginId), this.limits.maxFailures, now),
-      this.blockedUntil(ipKey(ip), this.limits.ipMaxFailures, now),
-    );
-    return blockedUntil > now ? Math.ceil((blockedUntil - now) / 1000) : 0;
-  }
-
   /**
-   * Counts the attempt as a failure before the password is checked, so parallel guesses
-   * cannot all pass the limit while scrypt runs. Settle it with recordSuccess or cancelAttempt.
+   * Counts the attempt as a failure before the password is checked, so parallel guesses cannot all pass the limit
+   * while scrypt runs. Returns 0 when counted; otherwise the seconds until this IP + loginId may try again, and
+   * nothing is counted. Settle a counted attempt with recordSuccess or cancelAttempt. Same rule as the backend.
    */
-  recordAttempt(ip: string, loginId: string, now = Date.now()): void {
+  reserveAttempt(ip: string, loginId: string, now = Date.now()): number {
     if (this.windows.size > 10_000) this.removeExpired(now);
-    for (const key of [accountKey(ip, loginId), ipKey(ip)]) {
+    const keys = [accountKey(ip, loginId), ipKey(ip)];
+    const blockedUntil = Math.max(
+      this.blockedUntil(keys[0], this.limits.maxFailures, now),
+      this.blockedUntil(keys[1], this.limits.ipMaxFailures, now),
+    );
+    if (blockedUntil > now) return Math.ceil((blockedUntil - now) / 1000);
+    for (const key of keys) {
       const window = this.windows.get(key);
       if (window && window.resetAt > now) window.failures += 1;
       else this.windows.set(key, { failures: 1, resetAt: now + this.limits.windowMs });
     }
+    return 0;
   }
 
   /** A successful login resets its (IP + loginId) counter and is not counted against the IP. */

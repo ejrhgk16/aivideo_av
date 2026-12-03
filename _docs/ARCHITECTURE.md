@@ -46,13 +46,14 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/{domain}/*Responses.ts` | Public response types, separate from entities and query rows. |
 | `src/identity/` | User identity, JWT authentication, and login sessions. |
 | `src/identity/passwordHash.ts` | scrypt hash/verify for `users.password` (`scrypt$N$r$p$salt$hash`); `admin/src/lib/password.ts` repeats the verify half. |
-| `src/identity/loginAttemptLimiter.ts` | In-memory failed password login counter (IP + loginId, IP) behind `POST /auth/login` 429. |
+| `src/identity/loginAttemptLimiter.ts` | Failed password login counter (IP + loginId, IP) behind `POST /auth/login` 429; Redis when `REDIS_URL` is set, otherwise memory. |
 | `src/identity/socialProviders.ts` | Google/Kakao/Naver authorize URLs, code exchange and profile id lookup, provider mode (real keys, development mock, unavailable), redirect allow-list. |
 | `src/identity/socialLoginService.ts`, `socialLoginController.ts` | Signed state, social account upsert (`user_social_accounts`, one account per provider), token issue via `TokenService`, native callback bounce, development mock consent page. |
 | `src/identity/onboardingService.ts`, `onboardingController.ts` | First-use setup: required terms versions (`user_terms_agreements`) and birth date on `users`. |
 | `src/playback/` | Playback access, saved videos, watch progress, and history. |
 | `src/analytics/` | Admin-metrics collection. `playbackSessionService.ts` issues `playback_sessions` rows for the episode playback API (per-IP issue limit → `null`); `analyticsEventController.ts`/`analyticsEvents.ts`/`analyticsEventService.ts` validate, clock-correct, rate-limit, and apply `POST /analytics/events` to session rows; `dailyAggregation.ts` (pure view rules) and `analyticsDailyJob.ts` build `episode_daily_stats`/`episode_daily_reach` and delete 90-day-old raw rows under a MySQL named lock; `analyticsDaily.ts` is the CLI an external scheduler runs at 00:10 KST (no in-process timer). |
-| `src/common/http/clientIp.ts` | `TRUST_PROXY` → Express `trust proxy`, and the client IP used by in-memory rate limits. |
+| `src/common/http/clientIp.ts` | `TRUST_PROXY` → Express `trust proxy`, and the client IP used by the rate limits. |
+| `src/common/http/rateLimitStore.ts` | Fixed-window counter store behind every rate limit: memory, or Redis (one Lua script per operation, memory fallback while Redis fails) chosen by `createRateLimitStore`. Only the login limit passes `REDIS_URL`; `src/analytics/fixedWindowLimiter.ts` (playback session issue, analytics events) uses memory. |
 | `src/economy/pointService.ts`, `pointController.ts` | Balance (`GET /me/points`), point ledger history, and single episode purchase under a wallet row lock. |
 | `src/economy/adRewardService.ts`, `adRewardController.ts` | Rewarded-ad offers, claim start, client completion, and the public AdMob SSV callback. Grants (`AD_REWARD` ledger, wallet, claim `COMPLETED`) happen in one transaction under the wallet lock; `decideCompletion` is the pure rule. |
 | `src/economy/adRewardVerifier.ts` | Who may confirm an ad view (`AD_REWARD_PROVIDER`): AdMob SSV signature verification with cached Google keys, or the development-only verifier that lets client completion grant. Rejects AdMob app ids in `ADMOB_REWARDED_AD_UNIT_IDS` at startup. |
@@ -60,7 +61,7 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/common/entities/` | Shared persistence base entities. |
 | `src/common/error/` | Shared errors and application-wide HTTP exception mapping. |
 | `src/common/pagination/` | Page parsing, offset/lookahead, and page responses; domains own sizes and queries. |
-| `src/common/runtimeEnv.ts` | The only `NODE_ENV` interpretation: unset is production; development-only behavior needs an explicit `development`. |
+| `src/common/runtimeEnv.ts` | The only `NODE_ENV` interpretation: unset is production; development-only behavior needs an explicit `development`. `assertProductionConfig` (called first in `main.ts`, not by CLIs) refuses to start the HTTP server outside development/test without `TRUST_PROXY`. |
 | `src/common/database/` | DB configuration, entity registry, CLI DataSource, migrations, development seed, and the plaintext password hashing command (`hashPasswords.ts`). |
 | `src/content/mediaStorage.ts` | Media storage-key construction. `admin/src/lib/mediaKeys.ts` repeats the poster, episode cover, and FULL video keys. |
 | `src/content/publishDue.ts` | CLI an external scheduler runs every minute: under a MySQL named lock, publishes `SCHEDULED` episodes (with a FULL video) and dramas (with a visible published episode) whose `published_at` has passed. Same rule as `admin/src/lib/publish.ts`; never changes `published_at` or non-`SCHEDULED` rows. |
@@ -78,7 +79,8 @@ Operator web app (Next.js App Router). It reads and writes the same MySQL databa
 | `src/components/` | Shared admin UI, tables, and charts. |
 | `src/lib/db.ts` | MySQL connection pool. |
 | `src/lib/auth.ts`, `session.ts`, `password.ts` | Operator login against the hashed `users.password` and signed session cookie. |
-| `src/lib/loginAttempts.ts`, `clientIp.ts` | In-memory login failure limit (same rules and env as the backend limiter) keyed by the client IP that `TRUST_PROXY` allows to be read from `X-Forwarded-For`. |
+| `src/lib/loginAttempts.ts`, `clientIp.ts` | In-memory login failure limit (same rules and limit env as the backend limiter), applied inside `signIn`, keyed by the client IP that `ADMIN_TRUST_PROXY` allows to be read from `X-Forwarded-For`. |
+| `src/instrumentation.ts` | Server start check: in production the admin exits without `ADMIN_TRUST_PROXY`. |
 | `src/lib/catalog.ts` | Drama/episode catalog reads. |
 | `src/lib/uploadValidation.ts` | Upload form rules shared by the browser and server actions (fields, WebP/MP4 type and size, duration sanity). |
 | `src/lib/upload.ts`, `uploadPlan.ts`, `mediaKeys.ts`, `storage.ts` | Upload flow: plan UUIDs/storage keys and a signed plan token, presigned S3 PUT URLs (the browser uploads directly), HeadObject checks, one transaction inserting `SCHEDULED` dramas/episodes with `content_videos`/`content_images`, and deletion of unreferenced objects on failure. |

@@ -3,6 +3,7 @@ import {
   Controller,
   HttpCode,
   HttpStatus,
+  Logger,
   Post,
   Req,
   Res,
@@ -24,6 +25,8 @@ import type { NativeSessionResponse, WebSessionResponse } from './identityRespon
 
 @Controller('auth')
 export class LoginController {
+  private readonly logger = new Logger(LoginController.name);
+
   constructor(
     private readonly loginService: LoginService,
     private readonly tokenService: TokenService,
@@ -56,21 +59,22 @@ export class LoginController {
 
     // Same resolution as the other IP limits: TRUST_PROXY decides whether X-Forwarded-For is read.
     const ip = clientIp(request);
-    const retryAfter = this.loginAttempts.retryAfterSeconds(ip, input.loginId);
+    const retryAfter = await this.loginAttempts.reserveAttempt(ip, input.loginId);
     if (retryAfter > 0) {
+      // The resolved IP (never the loginId), so operators can check TRUST_PROXY against a known client after deploy.
+      this.logger.warn(`Login attempt limit reached for client IP ${ip}`);
       response.setHeader('Retry-After', String(retryAfter));
       throw new TooManyLoginAttemptsException();
     }
 
     let session: NativeSessionResponse;
-    this.loginAttempts.recordAttempt(ip, input.loginId);
     try {
       session = await this.loginService.login({ loginId: input.loginId, password: input.password });
     } catch (error) {
-      if (!(error instanceof LoginFailedException)) this.loginAttempts.cancelAttempt(ip, input.loginId);
+      if (!(error instanceof LoginFailedException)) await this.loginAttempts.cancelAttempt(ip, input.loginId);
       throw error;
     }
-    this.loginAttempts.recordSuccess(ip, input.loginId);
+    await this.loginAttempts.recordSuccess(ip, input.loginId);
     return cookieMode ? webSession(session, response) : session;
   }
 

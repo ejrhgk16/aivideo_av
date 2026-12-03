@@ -14,12 +14,13 @@ function sessionRepository() {
 const input = { videoId: 11, episodeId: 7, dramaId: 3, userId: null, durationMs: 420000 };
 
 describe('FixedWindowLimiter', () => {
-  it('allows `limit` hits per window, then reports seconds until reset, then resets', () => {
+  it('allows `limit` hits per window, then reports seconds until reset, then resets', async () => {
     const limiter = new FixedWindowLimiter(300, 60_000);
-    for (let index = 0; index < 300; index += 1) expect(limiter.hit('ip', 1_000)).toBe(0);
-    expect(limiter.hit('ip', 31_000)).toBe(30);
-    expect(limiter.hit('other-ip', 31_000)).toBe(0);
-    expect(limiter.hit('ip', 61_000)).toBe(0);
+    for (let index = 0; index < 300; index += 1) expect(await limiter.hit('ip', 1_000)).toBe(0);
+    expect(await limiter.hit('ip', 31_000)).toBe(30);
+    expect(await limiter.hit('ip', 60_999)).toBe(1);
+    expect(await limiter.hit('other-ip', 31_000)).toBe(0);
+    expect(await limiter.hit('ip', 61_000)).toBe(0);
   });
 });
 

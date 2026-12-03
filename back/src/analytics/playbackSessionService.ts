@@ -28,7 +28,7 @@ export class PlaybackSessionService {
 
   /** Returns the new session UUID, or null when the IP exceeded the issue limit (playback itself still works). */
   async issue(input: PlaybackSessionInput, ip: string, now = new Date()): Promise<string | null> {
-    if (this.issueLimiter.hit(ip, now.getTime()) > 0) return null;
+    if ((await this.issueLimiter.hit(ip, now.getTime())) > 0) return null;
     if (!Number.isInteger(input.durationMs) || input.durationMs <= 0) return null;
     const uuid = randomUUID();
     await this.playbackSessionRepository.createQueryBuilder()
