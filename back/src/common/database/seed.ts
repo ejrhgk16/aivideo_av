@@ -28,6 +28,7 @@ import {
 import dataSource from './dataSource.js';
 import initialData from './seed/initialData.js';
 import { User } from '../../identity/entities/index.js';
+import { hashPassword } from '../../identity/passwordHash.js';
 
 type NumericUuidEntity = { id: number; uuid: string };
 
@@ -84,10 +85,14 @@ function requireId(ids: Map<string, number>, uuid: string): number {
 
 export async function seedData(manager: EntityManager): Promise<void> {
   const userRepository = manager.getRepository(User);
+  const adminLogin = {
+    loginId: initialData.adminLogin.loginId,
+    password: await hashPassword(initialData.adminLogin.password),
+  };
   await userRepository
     .createQueryBuilder()
     .insert()
-    .values({ ...initialData.adminUser, ...initialData.adminLogin })
+    .values({ ...initialData.adminUser, ...adminLogin })
     .orIgnore()
     .updateEntity(false)
     .execute();
@@ -96,7 +101,7 @@ export async function seedData(manager: EntityManager): Promise<void> {
     select: { id: true, uuid: true, loginId: true, password: true },
   });
   if (admin.loginId === null && admin.password === null) {
-    await userRepository.update({ id: admin.id }, initialData.adminLogin);
+    await userRepository.update({ id: admin.id }, adminLogin);
   }
 
   const walletRepository = manager.getRepository(Wallet);

@@ -41,6 +41,8 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/{domain}/entities/` | Domain TypeORM entities. |
 | `src/{domain}/*Responses.ts` | Public response types, separate from entities and query rows. |
 | `src/identity/` | User identity, JWT authentication, and login sessions. |
+| `src/identity/passwordHash.ts` | scrypt hash/verify for `users.password` (`scrypt$N$r$p$salt$hash`); `admin/src/lib/password.ts` repeats the verify half. |
+| `src/identity/loginAttemptLimiter.ts` | In-memory failed password login counter (IP + loginId, IP) behind `POST /auth/login` 429. |
 | `src/identity/socialProviders.ts` | Google/Kakao/Naver authorize URLs, code exchange and profile id lookup, provider mode (real keys, development mock, unavailable), redirect allow-list. |
 | `src/identity/socialLoginService.ts`, `socialLoginController.ts` | Signed state, social account upsert (`user_social_accounts`, one account per provider), token issue via `TokenService`, native callback bounce, development mock consent page. |
 | `src/identity/onboardingService.ts`, `onboardingController.ts` | First-use setup: required terms versions (`user_terms_agreements`) and birth date on `users`. |
@@ -48,7 +50,7 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/common/entities/` | Shared persistence base entities. |
 | `src/common/error/` | Shared errors and application-wide HTTP exception mapping. |
 | `src/common/pagination/` | Page parsing, offset/lookahead, and page responses; domains own sizes and queries. |
-| `src/common/database/` | DB configuration, entity registry, CLI DataSource, migrations, and development seed. |
+| `src/common/database/` | DB configuration, entity registry, CLI DataSource, migrations, development seed, and the plaintext password hashing command (`hashPasswords.ts`). |
 | `src/content/mediaStorage.ts` | Media storage-key construction. |
 | `test/api/` | Postman HTTP suites and owned fixture/lock support. |
 | `test/unit/` | Internal rules and boundaries that HTTP cannot reproduce safely. |
@@ -62,7 +64,7 @@ Operator web app (Next.js App Router). It reads and writes the same MySQL databa
 | `src/app/` | App Router routes: login, project list, project/campaign dashboards, upload. |
 | `src/components/` | Shared admin UI, tables, and charts. |
 | `src/lib/db.ts` | MySQL connection pool. |
-| `src/lib/auth.ts`, `session.ts` | Operator login against `users` and signed session cookie. |
+| `src/lib/auth.ts`, `session.ts`, `password.ts` | Operator login against the hashed `users.password` and signed session cookie. |
 | `src/lib/catalog.ts` | Drama/episode catalog reads. |
 | `src/lib/upload.ts`, `uploadValidation.ts` | Validation and transactional insert of `SCHEDULED` dramas/episodes. |
 | `src/lib/metrics.ts`, `sampleMetrics.ts` | Metric math and generated sample metrics (no collection tables yet). |

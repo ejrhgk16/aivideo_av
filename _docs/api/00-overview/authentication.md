@@ -44,7 +44,7 @@ node -e "const c=require('node:crypto');console.log(c.randomBytes(64).toString('
 ## 로그인
 
 1. 네이티브 프론트는 `POST /auth/login`으로 `loginId`, `password`를 보낸다. 웹은 같은 body와 함께 `Origin` 및 `X-Auth-Transport: cookie`를 보낸다.
-2. 서버가 DB의 활성 사용자와 자격 증명을 확인하고 `generateTokens(userUuid)`로 두 토큰을 생성한다.
+2. 서버가 DB의 활성 사용자와 scrypt 해시로 저장된 비밀번호를 확인하고 `generateTokens(userUuid)`로 두 토큰을 생성한다.
 3. `saveRefreshToken(userId, refreshToken, expiresAt)`이 로그인 기록과 첫 Refresh 해시를 트랜잭션으로 저장한다. 저장 실패 시 로그인 성공을 반환하지 않는다.
 4. 서버는 사용자 UUID·표시 이름·계정 종류·현재 포인트와 Access, `expiresIn: 900`을 반환한다. 네이티브 JSON 응답에는 Refresh도 포함하고, 웹 응답은 Refresh를 제외해 HttpOnly 쿠키로 설정한다. 내부 숫자 ID는 응답하지 않는다.
 5. 프론트는 Refresh 저장이 끝난 뒤 사용자·포인트·Access를 메모리에 반영한다. Refresh는 Context에 공개하지 않는다. 일반 API 함수는 공통 요청 client를 거치며 공개·선택·필수 인증 모드를 명시한다.
@@ -94,6 +94,7 @@ DB의 `auth_sessions`는 로그인별 사용자와 폐기 시각을 관리한다
 | --- | --- | --- |
 | 400 | `AUTH_INVALID_LOGIN_INPUT` | 로그인 입력 오류 |
 | 401 | `AUTH_LOGIN_FAILED` | 로그인 계정 확인 실패 |
+| 429 | `AUTH_TOO_MANY_LOGIN_ATTEMPTS` | 비밀번호 로그인 실패가 한도를 넘음([로그인 시도 제한](../01-identity/login.md#로그인-시도-제한)) |
 | 400 | `AUTH_INVALID_TOKEN_INPUT` | 갱신·로그아웃 입력 오류 |
 | 401 | `AUTH_INVALID_TOKEN` | JWT 또는 Refresh 이력 검증 실패, 재사용 탐지 |
 

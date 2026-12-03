@@ -23,6 +23,7 @@ npm --prefix back run start:dev
 | `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` | 카카오 로그인. Client Secret은 콘솔에서 활성화했을 때만 |
 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 로그인 |
 | `SOCIAL_REDIRECT_URIS` | 허용 redirect URI 쉼표 목록. 미설정 시 개발은 `http://localhost:8081/auth/callback,http://localhost:3000/auth/social/callback`, 운영은 빈 목록 |
+| `LOGIN_MAX_FAILURES`, `LOGIN_IP_MAX_FAILURES`, `LOGIN_FAILURE_WINDOW_SECONDS` | 비밀번호 로그인 실패 제한. 기본 5회(IP+아이디)·20회(IP)·900초. [로그인 시도 제한](../_docs/api/01-identity/login.md#로그인-시도-제한) |
 | `SOCIAL_NATIVE_RETURN_URI` | 네이티브 중계 후 앱으로 돌아갈 주소. 기본 `aivideo-av://auth/callback` |
 
 운영 실행·마이그레이션 전 PowerShell에서 `$env:NODE_ENV = 'production'`을 설정하고 `.env.production`의 실제 값을 채운다.
@@ -104,6 +105,19 @@ npm --prefix back run build
 npm --prefix back run db:migration:show
 npm --prefix back run db:migration:run
 npm --prefix back run start:prod
+```
+
+### 비밀번호 해시 이관
+
+`HashUserPasswords20261203000000`: `users.password`의 평문 값을 scrypt 해시로 바꾼다. 이미 `scrypt$`로 시작하는 값과 NULL(소셜 전용 사용자)은 건드리지 않으므로 다시 실행해도 바뀌는 것이 없다. 스키마 변경은 없다.
+
+- **되돌릴 수 없다.** 해시에서 평문을 복원할 수 없으므로 down은 아무것도 하지 않는다. 적용 전 백업을 만든다.
+- 이 코드를 배포하면 평문 행으로는 앱·관리자 로그인이 실패한다. 배포와 같은 때에 실행한다.
+- 마이그레이션 이력을 쓰는 DB는 위 `db:migration:run`으로 적용한다.
+- `DB_SYNCHRONIZE`로 만든 로컬 개발 DB처럼 과거 마이그레이션이 이력에 없으면 `db:migration:run`이 과거 DDL까지 실행하려 하므로, 같은 변환만 하는 다음 명령을 쓴다.
+
+```powershell
+npm --prefix back run db:hash-passwords
 ```
 
 ### 시청 진행률 키 이관

@@ -16,6 +16,7 @@ import {
 import { CollectionDrama, ContentCollection } from '../../../src/programming/entities/index.js';
 import { seedData } from '../../../src/common/database/seed.js';
 import initialData from '../../../src/common/database/seed/initialData.js';
+import { isPasswordHash, verifyPassword } from '../../../src/identity/passwordHash.js';
 
 type SeedRow = Record<string, unknown> & { id?: number; uuid?: string };
 
@@ -230,8 +231,10 @@ describe('database seed with numeric primary keys', () => {
       status: 'ACTIVE',
       productionCompanyId: null,
       loginId: 'admin',
-      password: 'admin',
     });
+    expect(isPasswordHash(String(admin?.password))).toBe(true);
+    expect(admin?.password).not.toBe('admin');
+    await expect(verifyPassword('admin', admin?.password as string)).resolves.toBe(true);
     expect(rowsFor(Wallet)).toContainEqual({ userId: admin?.id, availablePoints: 100, id: 1 });
     expect(rowsFor(PointTransaction)).toContainEqual({
       ...initialData.adminInitialGrant,
@@ -282,7 +285,7 @@ describe('database seed with numeric primary keys', () => {
     await seedData(manager);
     expect(
       rowsFor(User).find(({ uuid }) => uuid === initialData.adminUser.uuid),
-    ).toMatchObject({ loginId: 'admin', password: 'admin' });
+    ).toMatchObject({ loginId: 'admin', password: expect.stringMatching(/^scrypt\$/) });
     expect(rowsFor(Wallet)[0].availablePoints).toBe(40);
 
     Object.assign(

@@ -11,6 +11,7 @@ export enum ErrorCodeEnum {
   HttpServiceUnavailable = 'HTTP_SERVICE_UNAVAILABLE',
   InvalidLoginInput = 'AUTH_INVALID_LOGIN_INPUT',
   LoginFailed = 'AUTH_LOGIN_FAILED',
+  TooManyLoginAttempts = 'AUTH_TOO_MANY_LOGIN_ATTEMPTS',
   InvalidTokenInput = 'AUTH_INVALID_TOKEN_INPUT',
   InvalidToken = 'AUTH_INVALID_TOKEN',
   InvalidSocialLoginInput = 'AUTH_INVALID_SOCIAL_LOGIN_INPUT',

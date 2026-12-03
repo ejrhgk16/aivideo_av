@@ -18,6 +18,10 @@ test('unknown error codes, server failures, and network errors use safe fallback
   expect(getErrorMessage(new Error('database password=private'))).toBe('네트워크 연결을 확인하고 다시 시도해 주세요.');
 });
 
+test('repeated login failures ask the user to wait instead of retrying the password', () => {
+  expect(getErrorMessage(new ApiError(429, 'AUTH_TOO_MANY_LOGIN_ATTEMPTS'))).toBe('로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.');
+});
+
 test('403 access denial is not described as an expired login', () => {
   expect(getErrorMessage(new ApiError(403, 'EPISODE_ACCESS_DENIED'))).toBe('이 회차를 이용할 권한이 없습니다.');
 });
