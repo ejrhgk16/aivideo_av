@@ -47,15 +47,16 @@ export function resolveAdRewardProvider(
   return configured;
 }
 
-/** Accepts full ids (`ca-app-pub-123/456`) or the numeric part that AdMob sends as `ad_unit`. */
+/**
+ * Accepts full ids (`ca-app-pub-123/456`) or the numeric part that AdMob sends as `ad_unit`. An app id
+ * (`ca-app-pub-123~456`) never matches an SSV callback, so it fails startup instead of rejecting every reward.
+ */
 export function parseAdUnitIds(value: string | undefined): Set<string> {
-  return new Set(
-    (value ?? '')
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean)
-      .map((item) => item.slice(item.lastIndexOf('/') + 1)),
-  );
+  const items = (value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+  if (items.some((item) => item.includes('~'))) {
+    throw new Error('ADMOB_REWARDED_AD_UNIT_IDS takes rewarded ad unit ids (ca-app-pub-…/…), not app ids (ca-app-pub-…~…).');
+  }
+  return new Set(items.map((item) => item.slice(item.lastIndexOf('/') + 1)));
 }
 
 /** Sent to the ad SDK as `user_id` so SSV callbacks do not carry the raw account UUID. */

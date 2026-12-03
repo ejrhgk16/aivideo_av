@@ -24,6 +24,7 @@ admin (Next.js) ── SQL ──> shared MySQL <── back (schema owner)
 | `src/features/auth/onboarding.ts` | First-use setup API call and the terms versions shown on screen. |
 | `src/features/economy/adRewards.ts`, `useAdReward.ts` | Balance and rewarded-ad API calls; the hook runs claim start → ad → completion (retrying while the server waits for AdMob SSV) and writes the new balance to `UserProvider`. Used by the points screen, the unlock dialog, and the episode end card. |
 | `src/features/economy/adRewardPlayer.ts`, `adRewardPlayer.native.ts` | `AdRewardPlayer` abstraction: Google Mobile Ads rewarded ad with SSV options in native builds, a development-only 5-second simulation on web/Expo Go, none in production web. |
+| `app.config.ts` | Dynamic Expo config on top of `app.json`: AdMob app ids for the `react-native-google-mobile-ads` plugin from `ADMOB_*_APP_ID` (Google sample ids when empty). |
 | `src/features/analytics/` | Admin-metrics collection: `installId.ts` (random install UUID, SecureStore/localStorage via `common/storage/installIdStorage*.ts`), `analyticsQueue.ts` (app-wide in-memory batch queue for `POST /analytics/events`, 12s/background/playback-end flush, retry with backoff), `playbackAnalytics.ts` (pure per-session tracker: start, 10s progress, end, watched time, furthest contiguous reach). Wired only into `screens/playbackScreen_episode.tsx`. |
 | `src/features/drama/resumePoint.ts` | Pure start/resume rule shared by the home hero, the 빼꼼 feed, and the preview player: which episode the primary button opens and its label ("1화 무료로 보기", "8화 이어보기", "9화 보기", "24화 다시 보기"). |
 | `src/screens/AuthLoginScreen.tsx`, `AuthCallbackScreen.tsx`, `AuthOnboardingScreen.tsx` | Google/Kakao/Naver login, the web provider return point (`/auth/callback`), and first-use terms/birth-date setup saved through the API. Login and callback always use the dark poster backdrop (`AuthBackdrop` in `components/authUi.tsx`); the login backdrop shows posters from the first catalog page and stays usable when that request fails. |
@@ -54,7 +55,8 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/common/http/clientIp.ts` | `TRUST_PROXY` → Express `trust proxy`, and the client IP used by in-memory rate limits. |
 | `src/economy/pointService.ts`, `pointController.ts` | Balance (`GET /me/points`), point ledger history, and single episode purchase under a wallet row lock. |
 | `src/economy/adRewardService.ts`, `adRewardController.ts` | Rewarded-ad offers, claim start, client completion, and the public AdMob SSV callback. Grants (`AD_REWARD` ledger, wallet, claim `COMPLETED`) happen in one transaction under the wallet lock; `decideCompletion` is the pure rule. |
-| `src/economy/adRewardVerifier.ts` | Who may confirm an ad view (`AD_REWARD_PROVIDER`): AdMob SSV signature verification with cached Google keys, or the development-only verifier that lets client completion grant. |
+| `src/economy/adRewardVerifier.ts` | Who may confirm an ad view (`AD_REWARD_PROVIDER`): AdMob SSV signature verification with cached Google keys, or the development-only verifier that lets client completion grant. Rejects AdMob app ids in `ADMOB_REWARDED_AD_UNIT_IDS` at startup. |
+| `src/economy/entities/adRewardOfferChange.entity.ts` | Schema of `ad_reward_offer_changes`, the admin's append-only offer edit log (back owns the table; only admin writes it). Offers themselves are inserted by the `SeedAdRewardOffers` migration. |
 | `src/common/entities/` | Shared persistence base entities. |
 | `src/common/error/` | Shared errors and application-wide HTTP exception mapping. |
 | `src/common/pagination/` | Page parsing, offset/lookahead, and page responses; domains own sizes and queries. |
@@ -72,13 +74,14 @@ Operator web app (Next.js App Router). It reads and writes the same MySQL databa
 
 | Path | Responsibility |
 | --- | --- |
-| `src/app/` | App Router routes and server actions: login, project list, project/campaign dashboards with publish/cancel, upload. |
+| `src/app/` | App Router routes and server actions: login, project list, project/campaign dashboards with publish/cancel, upload, ad reward offers. |
 | `src/components/` | Shared admin UI, tables, and charts. |
 | `src/lib/db.ts` | MySQL connection pool. |
 | `src/lib/auth.ts`, `session.ts`, `password.ts` | Operator login against the hashed `users.password` and signed session cookie. |
 | `src/lib/catalog.ts` | Drama/episode catalog reads. |
 | `src/lib/uploadValidation.ts` | Upload form rules shared by the browser and server actions (fields, WebP/MP4 type and size, duration sanity). |
 | `src/lib/upload.ts`, `uploadPlan.ts`, `mediaKeys.ts`, `storage.ts` | Upload flow: plan UUIDs/storage keys and a signed plan token, presigned S3 PUT URLs (the browser uploads directly), HeadObject checks, one transaction inserting `SCHEDULED` dramas/episodes with `content_videos`/`content_images`, and deletion of unreferenced objects on failure. |
+| `src/lib/adRewards.ts`, `adRewardValidation.ts`, `src/app/(admin)/ad-rewards/` | Ad reward offer screen: list, edit reward points/daily limit/active flag (code fixed) with shared input bounds, and one transaction that updates `ad_reward_offers` and appends `ad_reward_offer_changes`. |
 | `src/lib/publish.ts`, `src/components/StatusActions.tsx` | Publish and cancel (`HIDDEN`) buttons on the project and campaign screens; only `SCHEDULED` rows change. |
 | `src/lib/metrics.ts`, `sampleMetrics.ts` | Metric math and generated sample metrics. The back analytics daily tables (`episode_daily_stats`, `episode_daily_reach`) exist since analytics phase 1 but the admin screens do not read them yet. |
 | `tests/` | Vitest unit tests. |

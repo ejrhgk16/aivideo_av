@@ -53,7 +53,7 @@ DB 저장·비교와 API 전달은 UTC다. 세션 시간대·드라이버·기�
 | 6 | 소셜 로그인 키 | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`(`KAKAO_CLIENT_SECRET`은 활성화 시), `NAVER_CLIENT_ID`/`NAVER_CLIENT_SECRET`. 키가 없는 제공자는 운영에서 503(가짜 제공자는 개발 전용) |
 | 7 | `SOCIAL_REDIRECT_URIS` | 운영 앱 콜백(`https://{앱 도메인}/auth/callback`)과 API 콜백(`https://{API 도메인}/auth/social/callback`)을 쉼표로. 운영 기본값은 빈 목록이라 비우면 소셜 로그인 불가. 각 제공자 콘솔 redirect URI와 정확히 일치 |
 | 8 | `WEB_CORS_ORIGINS` | 운영 웹 앱 origin만 |
-| 9 | 광고 보상 | `AD_REWARD_PROVIDER` 비움 또는 `admob`, `ADMOB_REWARDED_AD_UNIT_IDS`, 운영 DB `ad_reward_offers` 행. [광고 보상 설정](#광고-보상-설정) |
+| 9 | 광고 보상 | (a) `AD_REWARD_PROVIDER` 비움 또는 `admob`, `ADMOB_REWARDED_AD_UNIT_IDS`에 보상형 **광고 단위 ID**(`ca-app-pub-…/…`)만 쉼표로(앱 ID `ca-app-pub-…~…`가 섞이면 시작 거부). (b) 11번 마이그레이션 뒤 운영 DB 보상 행을 아래 SQL로 확인. (c) AdMob 콘솔 각 보상형 광고 단위의 서버 측 확인 URL에 `https://{API 도메인}/ad-rewards/ssv/admob` 등록, 보상 수량을 활성 보상의 `reward_points`와 같게. (d) 앱 빌드 환경에 실제 AdMob 앱 ID(`ADMOB_IOS_APP_ID`, `ADMOB_ANDROID_APP_ID`)와 광고 단위 ID(`EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_*`). [광고 보상 설정](#광고-보상-설정) |
 | 10 | DB 백업 | 마이그레이션 전에 복원 가능한 백업을 만들고 복원 절차를 확인한다. 백업은 저장소 밖에 둔다 |
 | 11 | 마이그레이션 | `DB_SYNCHRONIZE=false` 확인 → `build` → `db:migration:show` → `db:migration:run`. 평문 비밀번호를 scrypt로 바꾸는 `HashUserPasswords20261203000000`은 **되돌릴 수 없으므로 반드시 10번 백업 후** 새 코드 배포와 같은 때에 실행한다(코드만 먼저 배포하면 평문 계정 로그인 실패). [비밀번호 해시 이관](#비밀번호-해시-이관) |
 | 12 | 서버 시작 | `start:prod` 후 로그에 설정 오류가 없는지, 재생·로그인이 되는지 확인 |
@@ -79,6 +79,13 @@ DB 저장·비교와 API 전달은 UTC다. 세션 시간대·드라이버·기�
     "MaxAgeSeconds": 3000
   }
 ]
+```
+
+9번 보상 행 확인(마이그레이션 `SeedAdRewardOffers20261205000000`이 넣는다). `AD_REWARD_DEFAULT` 20·5·1, `AD_REWARD_BONUS` 50·2·1이 나와야 한다. 관리자 화면에서 바꾼 뒤라면 그 값이다.
+
+```sql
+SELECT code, reward_points, daily_limit, is_active, updated_at FROM ad_reward_offers ORDER BY id;
+SELECT * FROM ad_reward_offer_changes ORDER BY id DESC LIMIT 20;  -- 관리자 변경 기록
 ```
 
 ## 소셜 로그인 설정
@@ -137,11 +144,14 @@ Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다.
 
 ## 광고 보상 설정
 
-광고 보상 흐름·서명 확인 방법·오류는 [광고 보상 API](../_docs/api/05-economy/ad-rewards.md)를 따른다. 스키마 변경은 없다(`ad_reward_offers`, `ad_reward_claims` 기존 테이블 사용).
+광고 보상 흐름·서명 확인 방법·오류는 [광고 보상 API](../_docs/api/05-economy/ad-rewards.md)를 따른다. 보상 행은 마이그레이션 `SeedAdRewardOffers20261205000000`, 관리자 변경 기록 테이블은 `AddAdRewardOfferChanges20261205000001`이 만든다.
 
 - 로컬 개발(`NODE_ENV=development`)은 기본 `AD_REWARD_PROVIDER=dev`라 AdMob 없이 앱의 개발용 광고 화면이나 테스트 광고로 끝까지 확인할 수 있다.
 - 운영은 `AD_REWARD_PROVIDER`를 비우거나 `admob`으로 두고 `ADMOB_REWARDED_AD_UNIT_IDS`를 채운다. AdMob 콘솔의 광고 단위 → 서버 측 확인 URL에 `https://{API 도메인}/ad-rewards/ssv/admob`을 등록한다. 서버는 Google 공개 키(`https://www.gstatic.com/admob/reward/verifier-keys.json`)를 받아야 하므로 이 주소로 나가는 HTTPS를 막지 않는다.
-- 운영 `ad_reward_offers`에는 광고 단위의 보상 수량과 같은 `reward_points`를 가진 보상만 활성화한다(SSV `reward_amount`가 다르면 거절). seed는 운영에서 실행되지 않으므로 운영 DB에 직접 넣는다. 예: `code=AD_REWARD_DEFAULT`, `reward_points=20`, `daily_limit=5`.
+- `ADMOB_REWARDED_AD_UNIT_IDS`에는 보상형 광고 단위 ID(`ca-app-pub-…/…`, 슬래시)만 넣는다. 앱 ID(`ca-app-pub-…~…`, 물결)는 SSV의 `ad_unit`과 맞을 수 없어 넣으면 서버가 시작하지 않는다. 앱 ID는 프론트 빌드 환경(`ADMOB_*_APP_ID`, [프론트 광고 보상](../front/README.md#광고-보상))에 넣는다.
+- 운영 보상 행은 `db:migration:run`이 넣는다(`AD_REWARD_DEFAULT` 20P·하루 5번, `AD_REWARD_BONUS` 50P·하루 2번, 둘 다 활성, uuid는 개발 seed와 같음). 같은 uuid·code 행이 있으면 아무 값도 바꾸지 않으므로 다시 실행해도 관리자가 바꾼 값이 유지된다. 되돌리기(`down`)는 시도(`ad_reward_claims`)가 가리키지 않는 두 행만 지운다(FK가 없어 기록을 지키려고 남김).
+- 보상 포인트·하루 횟수·활성 여부는 [관리자 화면](../admin/README.md#광고-보상) `/ad-rewards`에서 바꾼다. SSV `reward_amount`가 보상의 `reward_points`와 다르면 거절되므로, 보상 포인트를 바꾸면 AdMob 콘솔 광고 단위의 보상 수량도 같은 값으로 바꾼다.
+- 앱은 플랫폼마다 광고 단위 하나로 모든 보상을 보여 준다. 광고 단위 하나에는 보상 수량이 하나뿐이라 20P와 50P를 둘 다 지급하려면 보상별 광고 단위와 앱 연결이 더 필요하다(미구현). 그 전까지 광고 단위 보상 수량과 다른 보상(예: 20으로 설정했다면 `AD_REWARD_BONUS`)은 관리자 화면에서 끈다.
 
 ## 분석 일별 집계
 

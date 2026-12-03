@@ -7,9 +7,9 @@ Expo / React Native 앱. 명령은 저장소 루트에서 실행한다. 기준 �
 | 파일 | 용도 |
 | --- | --- |
 | `.env.development` | 개발 서버의 `EXPO_PUBLIC_API_BASE_URL` |
-| `.env.production` | 기본 export에 사용할 운영 API 주소 |
+| `.env.production` | 기본 export에 사용할 운영 API 주소, AdMob 앱 ID·광고 단위 ID |
 
-공통 `.env`는 사용하지 않는다. 환경 파일은 Git에서 제외하며 `EXPO_PUBLIC_*`에 비밀 값을 넣지 않는다. 운영 주소는 export 전에 채운다.
+키 목록과 형식은 `front/.env.example`에 있다. 공통 `.env`는 사용하지 않는다. 환경 파일은 Git에서 제외하며 `EXPO_PUBLIC_*`에 비밀 값을 넣지 않는다. 운영 주소는 export 전에 채운다.
 
 ```dotenv
 EXPO_PUBLIC_API_BASE_URL=http://localhost:3000
@@ -37,8 +37,9 @@ npm --prefix front run start -- --port 8081
 | 운영 웹 | 광고 메뉴를 숨기고 "포인트 확인하기"로 포인트 화면에 보낸다 |
 
 - 광고 SDK는 Expo Go에서 동작하지 않는다. 실제 광고를 보려면 개발 빌드가 필요하다: `npx expo prebuild` 후 `npm --prefix front run android -- --port 8081`(iOS는 macOS) 또는 EAS 개발 빌드.
-- `app.json`의 `react-native-google-mobile-ads` 플러그인 `androidAppId`·`iosAppId`는 지금 Google 테스트 앱 ID다. 출시 전 AdMob 콘솔의 실제 앱 ID로 바꾼다.
-- 광고 단위 ID는 `.env.production`의 `EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_ANDROID`, `EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_IOS`에 넣는다(공개 값). 개발 빌드는 값이 없으면 Google 테스트 광고 단위를 쓰고, 운영 빌드에 값이 없으면 광고 메뉴를 숨긴다.
+- AdMob 앱 ID(`ca-app-pub-…~…`, 물결)는 `app.config.ts`가 `ADMOB_ANDROID_APP_ID`·`ADMOB_IOS_APP_ID`에서 읽어 `react-native-google-mobile-ads` 플러그인에 넣는다. 비우면 Google 샘플 앱 ID(테스트 광고만)다. 앱 ID는 네이티브 빌드(prebuild·EAS)에 들어가므로 `.env.production` 또는 EAS 빌드 환경 변수에 넣고 다시 빌드한다. 광고 단위 ID(`/`) 형식이거나, 실제 광고 단위 ID를 넣고 앱 ID를 비우면 설정 오류로 멈춘다.
+- 광고 단위 ID(`ca-app-pub-…/…`, 슬래시)는 `.env.production`의 `EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_ANDROID`, `EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_IOS`에 넣는다(공개 값). 같은 값을 백엔드 `ADMOB_REWARDED_AD_UNIT_IDS`에도 넣는다. 개발 빌드(`__DEV__`)는 값이 없으면 Google 테스트 광고 단위를 쓰고, 운영 빌드에 값이 없으면 광고 메뉴를 숨긴다. Google 테스트 광고 단위는 개발 빌드에서만 쓴다.
+- 플랫폼마다 광고 단위 하나로 모든 보상을 보여 주고, 남은 횟수가 있는 첫 보상을 고른다. 광고 단위의 보상 수량과 `reward_points`가 다른 보상은 서버가 거절하므로 운영에서는 관리자 화면에서 꺼 둔다([백엔드 광고 보상 설정](../back/README.md#광고-보상-설정)).
 - 개발 백엔드(`AD_REWARD_PROVIDER=dev`)는 광고가 끝난 뒤 완료 요청만으로 지급한다. 운영 백엔드는 AdMob SSV가 도착해야 지급하며, 앱은 완료 요청을 2초 간격으로 최대 6번 다시 보낸다.
 
 ## 인증 시안 소스

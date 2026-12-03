@@ -18,12 +18,13 @@ import ui from "./ui.module.css";
 
 export type Crumb = { label: string; href?: string };
 
-/** Page title row, sample-metrics notice, and page body. narrow is for form pages. */
-export function Page({ title, breadcrumb = [], actions, narrow, children }: {
+/** Page title row, sample-metrics notice, and page body. narrow is for form pages; sampleNotice=false for pages without metrics. */
+export function Page({ title, breadcrumb = [], actions, narrow, sampleNotice = true, children }: {
   title: string;
   breadcrumb?: Crumb[];
   actions?: ReactNode;
   narrow?: boolean;
+  sampleNotice?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -48,7 +49,7 @@ export function Page({ title, breadcrumb = [], actions, narrow, children }: {
         </div>
         {actions}
       </header>
-      <SampleNotice />
+      {sampleNotice ? <SampleNotice /> : null}
       {children}
     </div>
   );

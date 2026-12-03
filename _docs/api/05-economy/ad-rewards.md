@@ -143,9 +143,11 @@ AdMob이 보내는 query(순서는 고정이고 `signature`, `key_id`가 마지�
 | 환경 변수 | 설명 |
 | --- | --- |
 | `AD_REWARD_PROVIDER` | `admob` 또는 `dev`. 미설정이면 `NODE_ENV=development`에서 `dev`, 그 밖에서 `admob`. `dev`는 development에서만 허용(아니면 시작 실패) |
-| `ADMOB_REWARDED_AD_UNIT_IDS` | SSV를 받을 보상형 광고 단위 ID 쉼표 목록. `ca-app-pub-…/1234567890` 전체 또는 `/` 뒤 숫자. 비어 있으면 모든 SSV 지급을 거절하고 시작 시 경고를 남긴다 |
+| `ADMOB_REWARDED_AD_UNIT_IDS` | SSV를 받을 보상형 광고 단위 ID 쉼표 목록. `ca-app-pub-…/1234567890` 전체 또는 `/` 뒤 숫자. 비어 있으면 모든 SSV 지급을 거절하고 시작 시 경고를 남긴다. 앱 ID(`ca-app-pub-…~…`, 물결)가 섞이면 서버가 시작하지 않는다 |
 
-운영에서는 `ad_reward_offers`에 광고 단위 보상 수량과 같은 `reward_points`를 가진 보상만 활성화한다. 개발 seed의 `AD_REWARD_DEFAULT`(20P, 하루 5번)가 기본이고 `AD_REWARD_BONUS`(50P)는 개발용이다.
+보상 행은 마이그레이션 `SeedAdRewardOffers20261205000000`이 넣는다: `AD_REWARD_DEFAULT`(20P, 하루 5번), `AD_REWARD_BONUS`(50P, 하루 2번), 둘 다 활성. uuid는 개발 seed와 같고, 같은 uuid·code 행이 이미 있으면 아무 값도 바꾸지 않는다. 이후 보상 포인트·하루 횟수·활성 여부는 관리자 화면 `/ad-rewards`에서 바꾸며, 변경마다 `ad_reward_offer_changes`에 운영자·이전 값·새 값·시각이 남는다. 응답(`GET /me/ad-rewards`)에는 바로 반영된다.
+
+SSV는 광고 단위에 설정된 보상 수량 하나만 보내므로, 활성 보상의 `reward_points`는 앱이 쓰는 광고 단위의 보상 수량과 같아야 한다. 앱은 플랫폼마다 광고 단위 하나(`EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_*`)로 모든 보상을 보여 주고, 남은 횟수가 있는 첫 보상(id 순)을 고른다. 그래서 광고 단위 보상 수량이 20이면 `AD_REWARD_BONUS`(50P)는 기본 보상 5번을 쓴 뒤 고르게 되고 SSV에서 보상 수량 불일치로 거절된다. 보상별 광고 단위를 앱에 연결하기 전까지 운영에서는 광고 단위 보상 수량과 다른 보상을 관리자 화면에서 꺼 둔다.
 
 ## 오류
 

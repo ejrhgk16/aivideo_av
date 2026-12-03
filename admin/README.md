@@ -13,6 +13,7 @@ AI DRAMA 관리자 웹. Next.js(App Router)이며 백엔드와 같은 MySQL DB(`
 | `/projects/[projectId]` | 프로젝트 상세와 캠페인 표. `projectId`는 작품 uuid |
 | `/campaigns/[campaignId]` | 캠페인 대시보드. `campaignId`는 회차 uuid |
 | `/upload` | 새 프로젝트 또는 기존 프로젝트에 캠페인 저장. `?projectId=`로 프로젝트를 고른다 |
+| `/ad-rewards` | 광고 보상(`ad_reward_offers`) 목록과 보상 포인트·하루 횟수·활성 여부 수정 |
 
 - 작품·회차·장르·제작사는 DB 실데이터다. 노출수·조회수·비율·이탈 곡선은 수집 테이블이 없어 `src/lib/sampleMetrics.ts`가 회차 uuid와 날짜로 만든 예시 숫자이며, 화면에 `샘플 지표`로 표시한다. 샘플 조회율은 정의(빼꼼 노출 뒤 24시간 내 전환)와 달리 조회수 ÷ 노출수로 근사하고, 작품 노출수는 회차별 샘플 노출의 합이다.
 - 노출수·조회율은 작품 단위라 목록과 프로젝트 KPI에만 둔다. 캠페인 화면과 프로젝트의 캠페인 표에는 없다.
@@ -47,6 +48,13 @@ AI DRAMA 관리자 웹. Next.js(App Router)이며 백엔드와 같은 MySQL DB(`
 - `published_at`은 바꾸지 않는다. 예정 일시 전에 공개하면 앱에는 그 시각부터 보인다.
 - **공개 취소**는 `SCHEDULED`인 프로젝트(와 그 `SCHEDULED` 캠페인) 또는 캠페인을 `HIDDEN`으로 바꾼다. 행은 지우지 않는다. 이미 `PUBLISHED`인 행은 공개·취소 어느 쪽도 바꾸지 않는다.
 - 예정 일시가 지난 `SCHEDULED` 행은 백엔드의 [콘텐츠 공개 예약](../back/README.md#콘텐츠-공개-예약) 명령이 같은 규칙으로 공개한다.
+
+## 광고 보상
+
+- 앱의 "광고 보고 {N}P 받기" 보상을 보여 주고 고친다. 코드(`AD_REWARD_DEFAULT` 등)는 바꿀 수 없다. 행은 백엔드 마이그레이션 `SeedAdRewardOffers20261205000000`이 넣는다.
+- 보상 포인트는 1~10,000, 하루 횟수는 1~100 정수다(DB는 둘 다 0보다 커야 한다). 벗어나면 입력란 아래 오류로 거절한다.
+- 저장은 서버 액션 `saveAdRewardOffer`(운영자 확인 → 입력 재검사 → 한 트랜잭션에서 `ad_reward_offers` 수정과 `ad_reward_offer_changes` 기록)이다. 기록에는 운영자 `users.id`, 이전 값·새 값, 시각(`created_at`)이 남는다. 바뀐 값이 없으면 저장하지 않는다. 앱 API(`GET /me/ad-rewards`)에는 바로 반영된다.
+- **보상 포인트를 바꾸면 AdMob 콘솔에서 광고 단위의 보상 수량도 같은 값으로 바꾼다.** AdMob SSV의 보상 수량이 `reward_points`와 다르면 백엔드가 지급을 거절한다. 앱은 플랫폼마다 광고 단위 하나를 쓰므로 그 보상 수량과 다른 보상은 꺼 둔다. 자세한 내용은 [백엔드 광고 보상 설정](../back/README.md#광고-보상-설정).
 
 ## 환경·실행
 
