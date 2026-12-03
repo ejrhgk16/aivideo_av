@@ -10,6 +10,7 @@ import type {
   PointTransactionType,
   PurchaseEpisodeResponse,
 } from './pointResponses.js';
+import type { PointBalanceResponse } from './adRewardResponses.js';
 import { createPageResponse, getPageWindow } from '../common/pagination/pagination.js';
 import {
   InsufficientPointsException,
@@ -75,6 +76,18 @@ export class PointService {
           : null,
       })),
     };
+  }
+
+  /** Users without a wallet row have 0 points. */
+  async getBalance(userUuid: string): Promise<PointBalanceResponse> {
+    const row = await this.dataSource.createQueryBuilder()
+      .from(User, 'appUser')
+      .leftJoin(Wallet, 'wallet', 'wallet.userId = appUser.id')
+      .select('wallet.availablePoints', 'availablePoints')
+      .where('appUser.uuid = :userUuid', { userUuid })
+      .getRawOne<{ availablePoints: number | string | null }>();
+    if (!row) throw new PointUserNotFoundException();
+    return { availablePoints: Number(row.availablePoints ?? 0) };
   }
 
   async purchaseSingle(

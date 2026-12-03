@@ -27,4 +27,12 @@ export enum ErrorCodeEnum {
   PointEpisodeNotFound = 'POINT_EPISODE_NOT_FOUND',
   InsufficientPoints = 'POINT_INSUFFICIENT_BALANCE',
   EpisodeAccessDenied = 'EPISODE_ACCESS_DENIED',
+  AdRewardOfferNotFound = 'AD_REWARD_OFFER_NOT_FOUND',
+  AdRewardDailyLimitExceeded = 'AD_REWARD_DAILY_LIMIT_EXCEEDED',
+  AdRewardClaimNotFound = 'AD_REWARD_CLAIM_NOT_FOUND',
+  AdRewardClaimExpired = 'AD_REWARD_CLAIM_EXPIRED',
+  AdRewardClaimRejected = 'AD_REWARD_CLAIM_REJECTED',
+  AdRewardNotVerified = 'AD_REWARD_NOT_VERIFIED',
+  AdRewardSsvInvalidSignature = 'AD_REWARD_SSV_INVALID_SIGNATURE',
+  AdRewardSsvRejected = 'AD_REWARD_SSV_REJECTED',
 }

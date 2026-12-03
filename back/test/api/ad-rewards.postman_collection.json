@@ -1,0 +1,802 @@
+{
+  "info": {
+    "name": "Ad reward API",
+    "description": "Rewarded-ad offers, claim start/completion, daily limit, ownership, expiry, balance, and SSV signature rejection. adRewardProvider=dev expects client completion to grant; admob expects SSV-only grants.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "entitledLoginId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "entitledPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "unentitledLoginId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "unentitledPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "entitledUserUuid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "unentitledUserUuid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adOfferUuid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adInactiveOfferUuid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adExpiredClaimUuid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adRewardProvider",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Root",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Root responds',()=>pm.expect(pm.response.code).to.be.below(500));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/"
+      }
+    },
+    {
+      "name": "Login as entitled fixture user",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('entitled login succeeds',()=>{const b=pm.response.json();pm.response.to.have.status(200);pm.expect(b.uuid).to.equal(pm.variables.get('entitledUserUuid'));pm.collectionVariables.set('entitledAccessToken',b.accessToken);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"loginId\":\"{{entitledLoginId}}\",\"password\":\"{{entitledPassword}}\"}"
+        }
+      }
+    },
+    {
+      "name": "Login as unentitled fixture user",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('unentitled login succeeds',()=>{const b=pm.response.json();pm.response.to.have.status(200);pm.expect(b.uuid).to.equal(pm.variables.get('unentitledUserUuid'));pm.collectionVariables.set('unentitledAccessToken',b.accessToken);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"loginId\":\"{{unentitledLoginId}}\",\"password\":\"{{unentitledPassword}}\"}"
+        }
+      }
+    },
+    {
+      "name": "Balance starts at zero",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Balance is the wallet value',()=>{pm.response.to.have.status(200);pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store');const b=pm.response.json();pm.expect(Object.keys(b)).to.eql(['availablePoints']);pm.expect(b.availablePoints).to.equal(0);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/points"
+      }
+    },
+    {
+      "name": "Balance requires authentication",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Missing JWT is rejected',()=>{pm.response.to.have.status(401);err(pm.response.json(),'AUTH_INVALID_TOKEN',401);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/me/points"
+      }
+    },
+    {
+      "name": "Offers list active offers with remaining count",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Fixture offer is listed and the inactive one is not',()=>{pm.response.to.have.status(200);pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store');const b=pm.response.json();pm.expect(Object.keys(b)).to.eql(['offers']);b.offers.forEach(o=>{pm.expect(Object.keys(o).sort()).to.eql(['dailyLimit','remainingToday','rewardPoints','uuid']);pm.expect(o.remainingToday).to.be.within(0,o.dailyLimit);});const o=b.offers.find(x=>x.uuid===pm.variables.get('adOfferUuid'));pm.expect(o).to.eql({uuid:pm.variables.get('adOfferUuid'),rewardPoints:20,dailyLimit:2,remainingToday:2});pm.expect(b.offers.some(x=>x.uuid===pm.variables.get('adInactiveOfferUuid'))).to.equal(false);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards"
+      }
+    },
+    {
+      "name": "Offers require authentication",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Missing JWT is rejected',()=>{pm.response.to.have.status(401);err(pm.response.json(),'AUTH_INVALID_TOKEN',401);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/me/ad-rewards"
+      }
+    },
+    {
+      "name": "Inactive offer cannot start a claim",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Inactive offer is not found',()=>{pm.response.to.have.status(404);err(pm.response.json(),'AD_REWARD_OFFER_NOT_FOUND',404);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/{{adInactiveOfferUuid}}/claims"
+      }
+    },
+    {
+      "name": "Unknown offer cannot start a claim",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Unknown offer is not found',()=>{pm.response.to.have.status(404);err(pm.response.json(),'AD_REWARD_OFFER_NOT_FOUND',404);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/00000000-0000-4000-8000-00000000dead/claims"
+      }
+    },
+    {
+      "name": "Start claim 1",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Claim starts with SSV data',()=>{pm.response.to.have.status(201);const b=pm.response.json();pm.expect(Object.keys(b).sort()).to.eql(['claimUuid','expiresAt','offerUuid','rewardPoints','ssv']);pm.expect(b.claimUuid).to.match(/^[0-9a-f-]{36}$/);pm.expect(b.offerUuid).to.equal(pm.variables.get('adOfferUuid'));pm.expect(b.rewardPoints).to.equal(20);const ttl=new Date(b.expiresAt).getTime()-Date.now();pm.expect(ttl).to.be.within(29*60000,31*60000);pm.expect(Object.keys(b.ssv).sort()).to.eql(['customData','userId']);pm.expect(b.ssv.customData).to.equal(b.claimUuid);pm.expect(b.ssv.userId).to.match(/^[0-9a-f]{64}$/);pm.expect(b.ssv.userId).to.not.include(pm.variables.get('entitledUserUuid'));pm.collectionVariables.set('claim1',b.claimUuid);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/{{adOfferUuid}}/claims"
+      }
+    },
+    {
+      "name": "Start claim 2",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Claim starts with SSV data',()=>{pm.response.to.have.status(201);const b=pm.response.json();pm.expect(Object.keys(b).sort()).to.eql(['claimUuid','expiresAt','offerUuid','rewardPoints','ssv']);pm.expect(b.claimUuid).to.match(/^[0-9a-f-]{36}$/);pm.expect(b.offerUuid).to.equal(pm.variables.get('adOfferUuid'));pm.expect(b.rewardPoints).to.equal(20);const ttl=new Date(b.expiresAt).getTime()-Date.now();pm.expect(ttl).to.be.within(29*60000,31*60000);pm.expect(Object.keys(b.ssv).sort()).to.eql(['customData','userId']);pm.expect(b.ssv.customData).to.equal(b.claimUuid);pm.expect(b.ssv.userId).to.match(/^[0-9a-f]{64}$/);pm.expect(b.ssv.userId).to.not.include(pm.variables.get('entitledUserUuid'));pm.collectionVariables.set('claim2',b.claimUuid);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/{{adOfferUuid}}/claims"
+      }
+    },
+    {
+      "name": "Start claim 3",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Claim starts with SSV data',()=>{pm.response.to.have.status(201);const b=pm.response.json();pm.expect(Object.keys(b).sort()).to.eql(['claimUuid','expiresAt','offerUuid','rewardPoints','ssv']);pm.expect(b.claimUuid).to.match(/^[0-9a-f-]{36}$/);pm.expect(b.offerUuid).to.equal(pm.variables.get('adOfferUuid'));pm.expect(b.rewardPoints).to.equal(20);const ttl=new Date(b.expiresAt).getTime()-Date.now();pm.expect(ttl).to.be.within(29*60000,31*60000);pm.expect(Object.keys(b.ssv).sort()).to.eql(['customData','userId']);pm.expect(b.ssv.customData).to.equal(b.claimUuid);pm.expect(b.ssv.userId).to.match(/^[0-9a-f]{64}$/);pm.expect(b.ssv.userId).to.not.include(pm.variables.get('entitledUserUuid'));pm.collectionVariables.set('claim3',b.claimUuid);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/{{adOfferUuid}}/claims"
+      }
+    },
+    {
+      "name": "Another user cannot complete the claim",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Other user claim is hidden',()=>{pm.response.to.have.status(404);err(pm.response.json(),'AD_REWARD_CLAIM_NOT_FOUND',404);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{unentitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/claims/{{claim1}}/complete"
+      }
+    },
+    {
+      "name": "Completion requires authentication",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Missing JWT is rejected',()=>{pm.response.to.have.status(401);err(pm.response.json(),'AUTH_INVALID_TOKEN',401);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/me/ad-rewards/claims/{{claim1}}/complete"
+      }
+    },
+    {
+      "name": "Complete claim 1",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';const CLAIM='claim1';pm.test('Completion follows the verifier',()=>{const b=pm.response.json();if(dev){pm.response.to.have.status(200);pm.expect(b).to.eql({claimUuid:pm.variables.get(CLAIM),status:'COMPLETED',rewardPoints:20,availablePoints:20});}else{pm.response.to.have.status(409);err(b,'AD_REWARD_NOT_VERIFIED',409);}});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/claims/{{claim1}}/complete"
+      }
+    },
+    {
+      "name": "Repeated completion does not grant twice",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';const CLAIM='claim1';pm.test('Completion follows the verifier',()=>{const b=pm.response.json();if(dev){pm.response.to.have.status(200);pm.expect(b).to.eql({claimUuid:pm.variables.get(CLAIM),status:'COMPLETED',rewardPoints:20,availablePoints:20});}else{pm.response.to.have.status(409);err(b,'AD_REWARD_NOT_VERIFIED',409);}});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/claims/{{claim1}}/complete"
+      }
+    },
+    {
+      "name": "Balance after one reward",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Balance increased once (dev) or not at all (SSV only)',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().availablePoints).to.equal(dev?20:0);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/points"
+      }
+    },
+    {
+      "name": "Complete claim 2",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';const CLAIM='claim2';pm.test('Completion follows the verifier',()=>{const b=pm.response.json();if(dev){pm.response.to.have.status(200);pm.expect(b).to.eql({claimUuid:pm.variables.get(CLAIM),status:'COMPLETED',rewardPoints:20,availablePoints:40});}else{pm.response.to.have.status(409);err(b,'AD_REWARD_NOT_VERIFIED',409);}});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/claims/{{claim2}}/complete"
+      }
+    },
+    {
+      "name": "Daily limit is checked again at completion",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Third completion exceeds the limit (dev) or waits for SSV',()=>{const b=pm.response.json();pm.response.to.have.status(409);err(b,dev?'AD_REWARD_DAILY_LIMIT_EXCEEDED':'AD_REWARD_NOT_VERIFIED',409);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/claims/{{claim3}}/complete"
+      }
+    },
+    {
+      "name": "Limit-rejected claim stays rejected",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Rejected claim cannot complete',()=>{const b=pm.response.json();pm.response.to.have.status(409);err(b,dev?'AD_REWARD_CLAIM_REJECTED':'AD_REWARD_NOT_VERIFIED',409);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/claims/{{claim3}}/complete"
+      }
+    },
+    {
+      "name": "Offers show the remaining count",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Remaining count follows completed claims',()=>{pm.response.to.have.status(200);const o=pm.response.json().offers.find(x=>x.uuid===pm.variables.get('adOfferUuid'));pm.expect(o.remainingToday).to.equal(dev?0:2);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards"
+      }
+    },
+    {
+      "name": "Start is refused after the daily limit",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Limit blocks new claims only after completed rewards',()=>{const b=pm.response.json();if(dev){pm.response.to.have.status(409);err(b,'AD_REWARD_DAILY_LIMIT_EXCEEDED',409);}else{pm.response.to.have.status(201);}});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/{{adOfferUuid}}/claims"
+      }
+    },
+    {
+      "name": "Expired claim cannot complete",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Expired claim is refused',()=>{pm.response.to.have.status(409);err(pm.response.json(),'AD_REWARD_CLAIM_EXPIRED',409);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/claims/{{adExpiredClaimUuid}}/complete"
+      }
+    },
+    {
+      "name": "Unknown claim is not found",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Unknown claim is not found',()=>{pm.response.to.have.status(404);err(pm.response.json(),'AD_REWARD_CLAIM_NOT_FOUND',404);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/claims/00000000-0000-4000-8000-00000000dead/complete"
+      }
+    },
+    {
+      "name": "Final balance",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Two rewards at most',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().availablePoints).to.equal(dev?40:0);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/points"
+      }
+    },
+    {
+      "name": "Other user balance and offers are isolated",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Other user still has every reward',()=>{pm.response.to.have.status(200);const o=pm.response.json().offers.find(x=>x.uuid===pm.variables.get('adOfferUuid'));pm.expect(o.remainingToday).to.equal(2);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{unentitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards"
+      }
+    },
+    {
+      "name": "Other user balance is unchanged",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Other user balance is zero',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().availablePoints).to.equal(0);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{unentitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/points"
+      }
+    },
+    {
+      "name": "SSV callback without query is refused",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Unsigned callback is refused without a JWT',()=>{pm.response.to.have.status(400);pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store');err(pm.response.json(),'AD_REWARD_SSV_INVALID_SIGNATURE',400);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/ad-rewards/ssv/admob"
+      }
+    },
+    {
+      "name": "SSV callback without signature is refused",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Unsigned callback is refused without a JWT',()=>{pm.response.to.have.status(400);pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store');err(pm.response.json(),'AD_REWARD_SSV_INVALID_SIGNATURE',400);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/ad-rewards/ssv/admob?ad_network=1&ad_unit=1&custom_data={{claim2}}&reward_amount=20&reward_item=points&timestamp=1&transaction_id=forged&user_id=x"
+      }
+    },
+    {
+      "name": "SSV callback with a malformed signature is refused",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Unsigned callback is refused without a JWT',()=>{pm.response.to.have.status(400);pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store');err(pm.response.json(),'AD_REWARD_SSV_INVALID_SIGNATURE',400);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/ad-rewards/ssv/admob?ad_network=1&ad_unit=1&custom_data={{claim2}}&reward_amount=20&reward_item=points&timestamp=1&transaction_id=forged&user_id=x&signature=***&key_id=1"
+      }
+    },
+    {
+      "name": "SSV callback with extra unsigned parameters is refused",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Unsigned callback is refused without a JWT',()=>{pm.response.to.have.status(400);pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store');err(pm.response.json(),'AD_REWARD_SSV_INVALID_SIGNATURE',400);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/ad-rewards/ssv/admob?ad_network=1&custom_data={{claim2}}&signature=AAAA&key_id=1&reward_amount=500"
+      }
+    },
+    {
+      "name": "Forged SSV did not change the balance",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Balance unchanged by forged callbacks',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().availablePoints).to.equal(dev?40:0);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/points"
+      }
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   Post,
@@ -11,6 +12,7 @@ import {
 import type { Request } from 'express';
 import { PointService } from './pointService.js';
 import { JwtAuthGuard } from '../identity/jwtAuthGuard.js';
+import type { PointBalanceResponse } from './adRewardResponses.js';
 import type {
   PointHistoryPageResponse,
   PurchaseEpisodeResponse,
@@ -24,6 +26,12 @@ type AuthenticatedRequest = Request & { user: { uuid: string } };
 @UseGuards(JwtAuthGuard)
 export class PointController {
   constructor(private readonly pointService: PointService) {}
+
+  @Get('points')
+  @Header('Cache-Control', 'no-store')
+  getBalance(@Req() request: AuthenticatedRequest): Promise<PointBalanceResponse> {
+    return this.pointService.getBalance(request.user.uuid);
+  }
 
   @Get('points/transactions')
   listTransactions(

@@ -25,6 +25,8 @@ npm --prefix back run start:dev
 | `SOCIAL_REDIRECT_URIS` | 허용 redirect URI 쉼표 목록. 미설정 시 `development`·`test`는 `http://localhost:8081/auth/callback,http://localhost:3000/auth/social/callback`, 그 밖(미지정 포함)은 빈 목록 |
 | `LOGIN_MAX_FAILURES`, `LOGIN_IP_MAX_FAILURES`, `LOGIN_FAILURE_WINDOW_SECONDS` | 비밀번호 로그인 실패 제한. 기본 5회(IP+아이디)·20회(IP)·900초. [로그인 시도 제한](../_docs/api/01-identity/login.md#로그인-시도-제한) |
 | `SOCIAL_NATIVE_RETURN_URI` | 네이티브 중계 후 앱으로 돌아갈 주소. 기본 `aivideo-av://auth/callback` |
+| `AD_REWARD_PROVIDER` | 광고 보상 확인 방식. `admob`(AdMob SSV 콜백이 검증될 때만 지급) 또는 `dev`(앱의 완료 요청만으로 지급). 미설정이면 `development`는 `dev`, 그 밖(미지정 포함)은 `admob`. `dev`는 `NODE_ENV=development`에서만 허용하며 다른 환경에서 지정하면 서버가 시작하지 않는다. [광고 보상](../_docs/api/05-economy/ad-rewards.md) |
+| `ADMOB_REWARDED_AD_UNIT_IDS` | SSV를 받을 AdMob 보상형 광고 단위 ID 쉼표 목록(`ca-app-pub-…/123` 또는 `/` 뒤 숫자). 운영 필수. 비우면 모든 SSV 지급을 거절하고 시작 시 경고 |
 
 운영 실행·마이그레이션 전 PowerShell에서 `$env:NODE_ENV = 'production'`을 설정하고 `.env.production`의 실제 값을 채운다. 미지정도 운영으로 취급하지만 명시를 권장한다.
 
@@ -90,6 +92,14 @@ Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다.
 
 키를 넣고 백엔드를 다시 시작한 뒤 `/auth/login`에서 버튼을 누르면 가짜 화면 대신 제공자 로그인 화면이 열려야 한다. 오류 코드는 [소셜 로그인 오류](../_docs/api/01-identity/social-login.md#오류)를 본다. DB에는 `user_social_accounts`(제공자·제공자 사용자 ID)와 첫 이용 설정 후 `user_terms_agreements`, `users.birth_date`·`onboarding_completed_at`이 생긴다. 마이그레이션은 `AddSocialLoginOnboarding20261201000000`이다.
 
+## 광고 보상 설정
+
+광고 보상 흐름·서명 확인 방법·오류는 [광고 보상 API](../_docs/api/05-economy/ad-rewards.md)를 따른다. 스키마 변경은 없다(`ad_reward_offers`, `ad_reward_claims` 기존 테이블 사용).
+
+- 로컬 개발(`NODE_ENV=development`)은 기본 `AD_REWARD_PROVIDER=dev`라 AdMob 없이 앱의 개발용 광고 화면이나 테스트 광고로 끝까지 확인할 수 있다.
+- 운영은 `AD_REWARD_PROVIDER`를 비우거나 `admob`으로 두고 `ADMOB_REWARDED_AD_UNIT_IDS`를 채운다. AdMob 콘솔의 광고 단위 → 서버 측 확인 URL에 `https://{API 도메인}/ad-rewards/ssv/admob`을 등록한다. 서버는 Google 공개 키(`https://www.gstatic.com/admob/reward/verifier-keys.json`)를 받아야 하므로 이 주소로 나가는 HTTPS를 막지 않는다.
+- 운영 `ad_reward_offers`에는 광고 단위의 보상 수량과 같은 `reward_points`를 가진 보상만 활성화한다(SSV `reward_amount`가 다르면 거절). seed는 운영에서 실행되지 않으므로 운영 DB에 직접 넣는다. 예: `code=AD_REWARD_DEFAULT`, `reward_points=20`, `daily_limit=5`.
+
 ## Seed·마이그레이션
 
 ```powershell
@@ -148,6 +158,8 @@ npm --prefix back run build
 
 test는 단위 테스트와 전체 HTTP suite를 실행한다. API 테스트는 **현재 코드를 반영한 기존 개발 서버와 같은 MySQL**을 사용한다. Postman CLI가 PATH에 필요하며 로컬 실행에 로그인은 필요 없다. 서버가 없으면 실패로 보고 사용자에게 실행을 안내한다. runner·에이전트는 서버를 자동 시작하거나 포트를 바꾸지 않는다.
 
+운영 모드 확인: 서버를 `NODE_ENV=production`(개발 DB 연결 값·`DB_SYNCHRONIZE=false`·`WEB_CORS_ORIGINS=http://localhost:8081`·`ADMOB_REWARDED_AD_UNIT_IDS`를 직접 지정)으로 띄운 뒤 `$env:API_TEST_AD_REWARD_PROVIDER = 'admob'; npm --prefix back run test:api -- --suite economy --suite ad-rewards`를 실행한다. 클라이언트 완료 요청만으로는 포인트가 늘지 않아야 한다.
+
 Harness의 작업별 검사·최종 전체 검증은 [플랜 규칙](../_docs/plans/README.md#finish-검증)을 따른다.
 
 ### API suite
@@ -163,11 +175,12 @@ Harness의 작업별 검사·최종 전체 검증은 [플랜 규칙](../_docs/pl
 | 5. `programming` | 홈 컬렉션 4종·정렬·없는 컬렉션 | shared |
 | 6. `playback` | 무료/유료/프리뷰·권한·잘못된 인증·미디어 누락·사용자 위조 | shared |
 | 7. `economy` | 제거된 포인트 지급 404·잔액 부족·구매/재구매·동시 중복 구매 1회 차감(실행 후 DB 지갑·원장 확인) | shared |
-| 8. `watch-progress` | 무료/유료 FULL의 영상 UUID 저장·입력·UTC·완료 임계값·기록 보존 | shared |
-| 9. `saved-videos` | 저장/해제·0/30/31 페이지·동일 시각·숨김·사용자 격리·FULL/PREVIEW 진행률·응답 flags | exclusive |
-| 10. `watch-history` | 본인 STARTED 기록·0/30/31 페이지·동일 시각·숨김/미래/종류 오류 제외·FULL/PREVIEW 분리 | exclusive |
-| 11. `point-history` | 본인 원장·0/30/31 페이지·동일 시각·전체 거래 유형·회차 공개·인증/페이지 | exclusive |
-| 12. `subtitles` | 다국어 VTT/SRT·빈 자막·무료/유료 권한·숨김/미래 공개 조건·URL metadata | exclusive |
+| 8. `ad-rewards` | 잔액·보상 목록·시도 시작/완료·중복 완료 1회 지급·완료 시점 일일 제한·다른 사용자 시도 404·만료·SSV 서명 없는/형식 오류/서명 밖 값 거절(실행 후 DB 지갑·원장·시도 상태 확인) | shared |
+| 9. `watch-progress` | 무료/유료 FULL의 영상 UUID 저장·입력·UTC·완료 임계값·기록 보존 | shared |
+| 10. `saved-videos` | 저장/해제·0/30/31 페이지·동일 시각·숨김·사용자 격리·FULL/PREVIEW 진행률·응답 flags | exclusive |
+| 11. `watch-history` | 본인 STARTED 기록·0/30/31 페이지·동일 시각·숨김/미래/종류 오류 제외·FULL/PREVIEW 분리 | exclusive |
+| 12. `point-history` | 본인 원장·0/30/31 페이지·동일 시각·전체 거래 유형·회차 공개·인증/페이지 | exclusive |
+| 13. `subtitles` | 다국어 VTT/SRT·빈 자막·무료/유료 권한·숨김/미래 공개 조건·URL metadata | exclusive |
 
 - 요청·assertion 원본은 suite별 컬렉션이며 `suites.mjs`가 선택·잠금을 관리한다. 기존 public 컬렉션은 사용하지 않는다. 응답·오류의 정확한 키를 검사하고 `pm.sendRequest` 응답은 collection event가 적용되지 않으므로 직접 assert한다.
 - 실행마다 컬렉션·환경을 전용 임시 디렉터리에 복사한다. credentials·JWT는 출력하거나 컬렉션에 저장하지 않는다. 서명 미디어는 URL metadata만 검사하며 다운로드하지 않는다.
@@ -189,6 +202,7 @@ managed 모드는 `.env.development`를 읽고 명시적인 비어 있지 않은
 | suite | 추가 fixture·검증 |
 | --- | --- |
 | `content` | 유료 회차 대표 FULL의 기준 진행률 |
+| `ad-rewards` | 실행별 활성 보상(20P, 하루 2번)·비활성 보상·2시간 전에 시작한 만료 시도. 권한 사용자 지갑을 0으로 시작. `API_TEST_AD_REWARD_PROVIDER`(기본 `dev`)로 기대 동작을 고른다: `dev`는 완료 요청 2번만 지급(잔액 40, `AD_REWARD` 원장 2건, 시도 `COMPLETED` 2·`REJECTED` 1), `admob`은 완료 요청으로 지급하지 않음(`AD_REWARD_NOT_VERIFIED`, 잔액 0). 실제 서명이 필요한 SSV 지급·키 불일치·광고 단위·`transaction_id` 재사용은 단위 테스트(`test/unit/economy/adRewardVerifier.spec.ts`, `adRewardService.spec.ts`)가 로컬 ECDSA 키로 확인. 보상·시도는 실행 후 제거 |
 | `drama-pagination` | 실행별 공개 작품 31개와 숨김·미래·미지정 공개 시각 작품, 전용 장르 2개 및 다중 장르 관계, 공개 프리뷰. 같은 공개 시각의 정렬·0/30/31 경계·필터·사용자별 저장 상태를 검사한 뒤 소유 데이터를 제거 |
 | `saved-videos` | HOME_FEATURED에 연결한 실행 전용 공개 드라마·복제 이미지·PREVIEW·무료/유료 FULL. 무료 회차의 두 번째 FULL과 PREVIEW 진행률로 영상별 분리를 검증. 저장할 유료 FULL은 미구매인지 사전 확인 |
 | `watch-history` | 공개 드라마를 복제해 FULL 31개·PREVIEW·대체/유료 FULL·poster-only/image-less PREVIEW·숨김/미래/종류 오류 데이터 생성. PUT으로 0/30/31 경계를 검사한 뒤 해당 실행 기록만 같은 과거 UTC로 바꿔 두 번째 pass에서 `video_id DESC` 동률 순서·인증/입력 검증 |

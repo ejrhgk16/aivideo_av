@@ -40,6 +40,12 @@
 | `POINT_INVALID_INCREASE` | 포인트 지급 값을 확인해 주세요. |
 | `POINT_BALANCE_OVERFLOW` | 포인트 한도를 초과했습니다. |
 | `POINT_IDEMPOTENCY_CONFLICT` | 요청이 이미 처리 중입니다. 잠시 후 다시 시도해 주세요. |
+| `AD_REWARD_OFFER_NOT_FOUND` | 지금은 광고 보상을 받을 수 없어요. |
+| `AD_REWARD_DAILY_LIMIT_EXCEEDED` | 오늘 받을 수 있는 광고 보상을 모두 받았어요. |
+| `AD_REWARD_CLAIM_NOT_FOUND` | 광고 보상 정보를 찾을 수 없어요. 다시 시도해 주세요. |
+| `AD_REWARD_CLAIM_EXPIRED` | 광고 보상 시간이 지났어요. 다시 시도해 주세요. |
+| `AD_REWARD_CLAIM_REJECTED` | 이 광고로는 포인트를 받을 수 없어요. |
+| `AD_REWARD_NOT_VERIFIED` | 광고 시청을 아직 확인하지 못했어요. 잠시 후 포인트 내역을 확인해 주세요. (앱은 이 코드를 받으면 2초 간격으로 최대 6번 완료를 다시 요청한 뒤 안내한다) |
 
 ## 코드가 없거나 모르는 경우
 

@@ -19,12 +19,13 @@ describe('API fixture context', () => {
       'DELETE FROM episode_entitlements WHERE user_id = ?',
       'DELETE FROM user_saved_videos WHERE user_id = ?',
       'DELETE FROM user_watch_progress WHERE user_id = ?',
+      'DELETE FROM ad_reward_claims WHERE user_id = ?',
       'DELETE FROM point_transactions WHERE wallet_user_id = ?',
       'DELETE FROM wallets WHERE user_id = ?',
       'DELETE FROM users WHERE id = ?',
     ]);
     await context.cleanup();
-    expect(execute).toHaveBeenCalledTimes(11);
+    expect(execute).toHaveBeenCalledTimes(12);
   });
 
   it('retains the pre-recorded UUID and propagates partial setup failure', async () => {
@@ -37,7 +38,7 @@ describe('API fixture context', () => {
     expect(context.ownedUserUuids).toHaveLength(1);
     expect(context.ownedUserIds).toHaveLength(1);
     await context.cleanup();
-    expect(execute).toHaveBeenCalledTimes(11);
+    expect(execute).toHaveBeenCalledTimes(12);
   });
 
   it('attempts all owned progress cleanup and retries after a partial failure', async () => {
