@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Header, Param, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { PublicCatalogService } from './publicCatalogService.js';
 import type {
@@ -59,6 +59,7 @@ export class PublicCatalogController {
   }
 
   @Get('episodes/:episodeId/playback')
+  @Header('Cache-Control', 'no-store')
   @UseGuards(OptionalJwtAuthGuard)
   getEpisodePlayback(
     @Param('episodeId') episodeId: string,
@@ -68,6 +69,7 @@ export class PublicCatalogController {
   }
 
   @Get('dramas/:dramaId/previews/:videoId/playback')
+  @Header('Cache-Control', 'no-store')
   @UseGuards(OptionalJwtAuthGuard)
   getDramaPreviewPlayback(
     @Param('dramaId') dramaId: string,

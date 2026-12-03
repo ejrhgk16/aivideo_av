@@ -18,7 +18,7 @@ PEEKA 디자인이 앱(`front/`, PR #4~#11), 관리자(`admin/`), 시안(`web-pr
 
 | 기능 | 필요한 API·필드·테이블 | 쓰는 화면과 지금 비워 둔 자리 | 관련 PR | 우선순위 |
 | --- | --- | --- | --- | --- |
-| 운영 재생 경로 | `GET /episodes/:episodeId/playback`, `GET /dramas/:dramaId/previews/:videoId/playback`이 `NODE_ENV !== 'development'`면 404를 줍니다(`back/src/content/publicCatalogService.ts`의 `getEpisodePlaybackUrl`·`getDramaPreviewPlaybackUrl`). 서명 URL도 개발 환경에서만 만듭니다(`back/src/content/s3VideoUrlService.ts`). 운영에서 쓸 재생 방식(서명 URL 유지, CDN 등)을 정해야 합니다 | 영상이 나오는 모든 화면: `front/src/screens/playbackScreen_episode.tsx`, `playbackScreen_preview.tsx`, `RecommendationScreen.tsx`, `HomeScreen.tsx` 대표 영역 | #4 계획 전체 | 높음. 운영에서 영상이 하나도 나오지 않고, 지표 수집(3절)도 이 경로가 있어야 시작할 수 있습니다 |
+| ~~운영 재생 경로~~ (완료) | 완료. `GET /episodes/:episodeId/playback`, `GET /dramas/:dramaId/previews/:videoId/playback`의 개발 환경 404와 `back/src/content/s3VideoUrlService.ts`의 개발 환경 제한을 없앴습니다. 영상·자막은 비공개 버킷에 두고 1시간 서명 URL(S3 GET)로만 내려주며, 공개·구매 권한 검사는 그대로입니다. 응답은 `Cache-Control: no-store`입니다. `AWS_REGION`·`S3_BUCKET`·자격 증명이 없으면 서버 로그에 원인을 남기고 503 `HTTP_SERVICE_UNAVAILABLE`입니다([episodes.md](../api/04-playback/episodes.md)). 운영에서 할 일: 두 환경 변수와 자격 증명(IAM 역할 또는 액세스 키, 영상·자막 키에 `s3:GetObject`), 웹 재생 시 버킷 CORS(`GET`·`HEAD`, 앱 origin)([백엔드 환경](../../back/README.md#환경실행)). CDN은 도입하지 않았습니다 | 영상이 나오는 모든 화면: `front/src/screens/playbackScreen_episode.tsx`, `playbackScreen_preview.tsx`, `RecommendationScreen.tsx`, `HomeScreen.tsx` 대표 영역 | #4 계획 전체, 운영 재생 PR | 완료 |
 | 회차 구매 개발 환경 제한 해제 | `POST /me/episodes/:episodeUuid/purchaseSingle`이 `assertDevelopment()`로 운영에서 404입니다(`back/src/economy/pointController.ts`). `POST /me/points/increase`도 같습니다 | 잠금 창 `front/src/components/EpisodeUnlockDialog.tsx`(작품 소개·홈·재생기·미리보기·빼꼼 5곳에서 사용) | #7 | 높음. 운영에서 유료 회차를 열 수 없습니다 |
 | 광고 보상·충전 API, 잔액 조회 | 테이블과 엔티티는 있습니다(`ad_reward_offers`, `ad_reward_claims`, `point_products`, `point_purchase_orders`, `back/src/economy/entities/`). 이를 쓰는 endpoint가 없습니다. 잔액은 로그인·refresh 응답의 `availablePoints`와 구매 응답으로만 받고, 따로 조회하는 API는 없습니다 | `front/src/screens/PointsScreen.tsx`의 광고·충전은 체험 상태(화면을 나가면 초기화). 잠금 창과 끝 카드에서 포인트가 모자라면 "광고 보고 10P 받기" 대신 "포인트 충전하기"를 보여 줍니다(`EpisodeUnlockDialog.tsx`, `playbackScreen_episode.tsx`의 `TODO(backend)`) | #7, #8 | 높음. 운영에서 포인트를 얻을 방법이 없어 구매 해제와 함께 필요합니다 |
 | 소셜 로그인 실제 키·운영 마무리 | 코드와 개발용 가짜 제공자는 들어갔습니다(`back/src/identity/socialProviders.ts`, [소셜 로그인](../api/01-identity/social-login.md)). 남은 일: Google·카카오·네이버 앱 등록과 `GOOGLE_*`·`KAKAO_*`·`NAVER_*`·`SOCIAL_REDIRECT_URIS` 입력([설정 안내](../../back/README.md#소셜-로그인-설정)), 카카오 PKCE 토큰 교환 실제 확인, 운영 https redirect 주소, 네이버 검수. 첫 이용 설정 완료 여부가 소셜 로그인 응답에만 있어 설정 도중 앱을 닫으면 다시 묻지 않습니다(refresh 응답이나 `GET /me`에 상태를 넣을지 결정 필요). 보호자 동의는 미구현입니다 | `/auth/login`, `/auth/callback`, `/auth/onboarding`(`AuthOnboardingScreen.tsx`의 보호자 동의 요청은 시안) | 소셜 로그인 PR | 높음. 운영 로그인 수단입니다 |
@@ -54,7 +54,7 @@ PEEKA 디자인이 앱(`front/`, PR #4~#11), 관리자(`admin/`), 시안(`web-pr
 
 | 단계 | 생기는 지표 | 대략 일수 |
 | --- | --- | --- |
-| 선행 | 운영 재생 경로(2절 첫 줄). 없으면 운영에서 재생 이벤트가 생기지 않습니다 | 확인 필요 |
+| 선행 | 운영 재생 경로(2절 첫 줄). 완료 | 완료 |
 | 1. 재생 지표 | 조회수, 일별 조회수, 평균 시청 비율, 완주율·이탈률, 구간 이탈 곡선·도달률 | 8~11일 |
 | 2. 빼꼼 노출 | 노출수, 조회율 | 3~5일 |
 | 3. 운영화 | 일별 집계 배치, 오프라인 재전송, 남용 방지, 90일 삭제 | 5~8일 |
@@ -80,7 +80,7 @@ PEEKA 디자인이 앱(`front/`, PR #4~#11), 관리자(`admin/`), 시안(`web-pr
 | 이미 산 회차에도 잠금 창이 뜨던 곳 | 해결됨. #7은 그대로 두었지만 #8(재생기), #9(빼꼼)에서 고쳤고, 지금은 작품 소개·홈·재생기·미리보기·빼꼼 5곳 모두 `pricePoints > 0 && !isUnlocked`일 때만 잠금 창을 엽니다. 빼꼼은 구매 뒤 돌아와도 다시 뜨지 않습니다(#9 추가 수정) | 이미 연 유료 회차는 잠금 창 없이 바로 재생하는 동작을 정책으로 확정만 해 주세요 |
 | 비로그인 "로그인하기" 경로 | 2곳이 남아 있습니다. 잠금 창 주 버튼은 비로그인이면 "로그인하기"인데, `playbackScreen_preview.tsx`와 `RecommendationScreen.tsx`는 이 버튼을 포인트 화면(`/points`)으로 보냅니다. 작품 소개·홈·재생기는 `/auth/login`으로 보냅니다 | 프론트 수정입니다. 두 곳도 로그인 화면으로 보낼지 정해 주세요 |
 | 보관함 `PAGE_SIZE = 30` 전제 | `front/src/screens/LibraryScreen.tsx`가 저장 취소 뒤 "더 보기" 위치를 고정 페이지 크기 30으로 계산합니다. 서버 값은 `SAVED_VIDEO_PAGE_SIZE`·`WATCH_HISTORY_PAGE_SIZE` = 30입니다 | 서버 페이지 크기를 바꾸면 프론트 값도 같이 바꿔야 합니다. 커서 방식 페이지가 생기면 이 계산이 필요 없어집니다 |
-| API 문서의 옛 문장 | 그대로 남아 있습니다. [points.md](../api/05-economy/points.md) "현재 회차 재생 URL API는 구매 권한을 확인하지 않는다"와 [dramas.md](../api/02-content/dramas.md) 상세 노출 규칙 마지막 줄 "사용자별 구매·해제 여부는 재생 API 접근을 제한하지 않는다"는 코드와 [episodes.md](../api/04-playback/episodes.md)(유료 회차는 entitlement 필요)와 다릅니다 | 두 문장을 지우거나 episodes.md를 가리키게 고쳐 주세요 |
+| API 문서의 옛 문장 | 해결됨. [points.md](../api/05-economy/points.md)와 [dramas.md](../api/02-content/dramas.md)의 두 문장을 [episodes.md](../api/04-playback/episodes.md)(유료 회차는 entitlement 필요)를 가리키게 고쳤습니다(운영 재생 PR) | 없음 |
 | 회차 끝 카드 접근성 | 끝 카드 묶음에 `accessibilityLabel`만 있고 `accessible`이 없어 네이티브 낭독기가 묶음 이름을 읽지 않을 수 있습니다. 끝났다는 사실은 announce로 알립니다. 끝 카드로 포커스를 옮기는 처리도 없습니다(`playbackScreen_episode.tsx`) | 프론트 수정입니다. 급하지 않습니다 |
 | `autoplayNext` 설정 | 끝 카드는 자동으로 넘어가지 않습니다. 설정값은 `UserProvider`에 남아 있습니다 | 설정을 남길지 정해 주세요 |
 | 저장 목록 페이지 경쟁 | #9에서 저장 취소와 "더 보기"가 겹칠 때 항목이 빠지던 문제를 고쳤습니다. 저장 취소 중에 탭이나 계정이 바뀌면 한 항목을 건너뛸 수 있는 한계가 남아 있습니다(이전 동작과 같음) | 커서 방식 페이지가 생기면 해결됩니다 |

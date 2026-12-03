@@ -28,7 +28,7 @@
 
 ## 미디어와 인증
 
-- 이미지와 영상의 `storageKey`는 저장소 내부 키다. `imageUrls`는 공개 이미지 키 패턴에 해당하는 S3 직접 URL을 제공하며, 개발용 로컬 이미지 API는 없다. FULL·PREVIEW 영상의 재생 API는 개발 환경에서만 S3 객체 GET 서명 URL을 발급하며 3600초 후 만료된다.
+- 이미지와 영상의 `storageKey`는 저장소 내부 키다. `imageUrls`는 공개 이미지 키 패턴에 해당하는 S3 직접 URL을 제공하며, 개발용 로컬 이미지 API는 없다. FULL·PREVIEW 영상과 자막은 공개 ACL 없는 비공개 객체다. 재생 API는 실행 환경과 관계없이 공개·권한 검사를 통과한 요청에만 S3 객체 GET 서명 URL을 발급하며 3600초 후 만료된다. 서명 URL을 담는 재생 응답은 성공·오류 모두 `Cache-Control: no-store`다. 서버 S3 설정(`AWS_REGION`, `S3_BUCKET`)이나 AWS 자격 증명 문제로 서명할 수 없으면 `HTTP_SERVICE_UNAVAILABLE`(503)을 반환하고, 원인은 비밀 값 없이 서버 로그에만 남긴다.
 - 현재 정의된 홈 콘텐츠 API는 인증을 요구하지 않는다.
 - `GET /dramas/:dramaId`와 `GET /episodes/:episodeId/playback`는 선택 JWT 인증을 사용한다. 헤더가 없으면 익명이며, 헤더가 있으면 유효한 Access JWT가 필요하다. `userUuid` query는 사용자 선택에 사용하지 않는다.
 - 익명 작품 상세에는 무료 회차만 잠금 해제되고 시청기록은 `null`이다. 회차 재생은 익명 무료 회차를 허용하고 유료 익명 요청은 `AUTH_INVALID_TOKEN`(401), 인증된 미구매 요청은 `EPISODE_ACCESS_DENIED`(403)다.
