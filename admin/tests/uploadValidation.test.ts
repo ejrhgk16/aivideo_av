@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseReleaseAt, validateUpload, type UploadInput } from "@/lib/uploadValidation";
+import { parseReleaseAt, readUploadInput, validateUpload, type UploadInput } from "@/lib/uploadValidation";
 
 // 2026-11-23 12:00 KST
 const NOW = new Date("2026-11-23T03:00:00Z");
@@ -11,12 +11,13 @@ const newProject: UploadInput = {
   companyUuid: "00000001-0000-4000-8000-000000000001",
   genreId: "1",
   description: "",
-  posterName: "poster.jpg",
+  poster: { name: "poster.webp", type: "image/webp", size: 200_000 },
   projectUuid: "",
   episodeNumber: "1",
   campaignTitle: "첫 신호",
-  videoName: "ep1.mp4",
+  video: { name: "ep1.mp4", type: "video/mp4", size: 30_000_000 },
   durationMs: "95000",
+  cover: null,
   price: "0",
   releaseAt: "2026-11-24 18:00",
 };
@@ -27,7 +28,7 @@ const existingProject: UploadInput = {
   projectTitle: "",
   companyUuid: "",
   genreId: "",
-  posterName: "",
+  poster: null,
   projectUuid: "00000002-0000-4000-8000-000000000001",
   episodeNumber: "3",
 };
@@ -42,7 +43,7 @@ describe("validateUpload", () => {
   });
 
   it("requires the project fields in new mode", () => {
-    expect(validate({ projectTitle: "  ", companyUuid: "", genreId: "", posterName: "" })).toEqual({
+    expect(validate({ projectTitle: "  ", companyUuid: "", genreId: "", poster: null })).toEqual({
       projectTitle: "프로젝트 제목을 입력해 주세요.",
       company: "제작사를 선택해 주세요.",
       genre: "장르를 선택해 주세요.",
@@ -57,7 +58,7 @@ describe("validateUpload", () => {
   });
 
   it("requires the campaign fields in both modes", () => {
-    const missing = { campaignTitle: " ", videoName: "", durationMs: "", price: "", releaseAt: "" };
+    const missing = { campaignTitle: " ", video: null, durationMs: "", price: "", releaseAt: "" };
     for (const base of [newProject, existingProject]) {
       expect(Object.keys(validate(missing, base))).toEqual(["campaignTitle", "video", "price", "releaseAt"]);
     }
@@ -94,9 +95,38 @@ describe("validateUpload", () => {
   });
 
   it("asks for another video when its duration could not be read", () => {
-    for (const durationMs of ["", "0", "abc"]) {
+    for (const durationMs of ["", "0", "abc", "1.5", "-5", "Infinity"]) {
       expect(validate({ durationMs }).video).toBe("영상 길이를 읽지 못했어요. 다른 파일을 선택해 주세요.");
     }
+  });
+
+  it("caps the browser-reported duration at 3 hours", () => {
+    expect(validate({ durationMs: "10800000" })).toEqual({});
+    expect(validate({ durationMs: "10800001" }).video).toBe("영상은 3시간 이하로 올려 주세요.");
+  });
+
+  it("accepts only MP4 videos up to 500 MB", () => {
+    const video = (name: string, type: string, size = 1000) => validate({ video: { name, type, size } }).video;
+    expect(video("EP1.MP4", "video/mp4")).toBeUndefined();
+    // Some systems report no type; the extension decides and S3 still stores video/mp4.
+    expect(video("ep1.mp4", "")).toBeUndefined();
+    expect(video("ep1.mov", "video/quicktime")).toBe("영상은 MP4(.mp4) 파일만 올릴 수 있어요.");
+    expect(video("ep1.mp4", "video/webm")).toBe("영상은 MP4(.mp4) 파일만 올릴 수 있어요.");
+    expect(video("ep1.mp4", "video/mp4", 0)).toBe("영상은 비어 있어요. 다른 파일을 선택해 주세요.");
+    expect(video("ep1.mp4", "video/mp4", 500 * 1024 * 1024)).toBeUndefined();
+    expect(video("ep1.mp4", "video/mp4", 500 * 1024 * 1024 + 1)).toBe("영상은 500MB 이하로 올려 주세요.");
+  });
+
+  it("accepts only WebP images up to 10 MB for the poster and the optional cover", () => {
+    const image = { name: "a.webp", type: "image/webp", size: 10 * 1024 * 1024 };
+    expect(validate({ poster: image, cover: image })).toEqual({});
+    expect(validate({ poster: { ...image, name: "a.png", type: "image/png" } }).poster).toBe(
+      "포스터 이미지는 WebP(.webp) 파일만 올릴 수 있어요.",
+    );
+    expect(validate({ cover: { ...image, name: "a.jpg", type: "image/jpeg" } }).cover).toBe(
+      "표지 이미지는 WebP(.webp) 파일만 올릴 수 있어요.",
+    );
+    expect(validate({ cover: { ...image, size: image.size + 1 } }).cover).toBe("표지 이미지는 10MB 이하로 올려 주세요.");
   });
 
   it("rejects malformed and impossible release times", () => {
@@ -134,5 +164,19 @@ describe("parseReleaseAt", () => {
     expect(parseReleaseAt("2026-02-29 10:00")).toBeNull();
     expect(parseReleaseAt("2028-02-29 10:00")?.toISOString()).toBe("2028-02-29T01:00:00.000Z");
     expect(parseReleaseAt("2026-11-24 24:00")).toBeNull();
+  });
+});
+
+describe("readUploadInput", () => {
+  it("keeps well-formed values and narrows anything else to empty", () => {
+    expect(readUploadInput(newProject)).toEqual(newProject);
+    expect(readUploadInput({ mode: "existing", poster: { name: "a.webp" }, video: "x", price: 5 })).toMatchObject({
+      mode: "existing",
+      poster: null,
+      video: null,
+      price: "",
+      projectTitle: "",
+    });
+    expect(readUploadInput(null).mode).toBe("new");
   });
 });

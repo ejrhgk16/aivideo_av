@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { DataTable, type TableColumn, type TableRow } from "@/components/DataTable";
 import { Icon } from "@/components/Icon";
+import { StatusActions, type StatusAction } from "@/components/StatusActions";
 import { EmptyState, KpiGrid, MetricDefinitions, Page, Panel, RangeTabs } from "@/components/ui";
 import ui from "@/components/ui.module.css";
 import { requireOperator } from "@/lib/auth";
@@ -84,6 +85,22 @@ export default async function ProjectPage({ params, searchParams }: {
       },
     };
   });
+  const statusActions: StatusAction[] = [];
+  if (project.status === "SCHEDULED" || project.campaigns.some((campaign) => campaign.status === "SCHEDULED")) {
+    statusActions.push({
+      change: "publishProject",
+      label: "공개하기",
+      confirm: "영상이 있는 공개 예정 캠페인과 프로젝트를 공개할까요? 공개 예정 일시 전이면 앱에는 그 시각부터 보여요.",
+    });
+  }
+  if (project.status === "SCHEDULED") {
+    statusActions.push({
+      change: "hideProject",
+      label: "공개 취소",
+      confirm: "프로젝트와 공개 예정 캠페인을 숨김으로 바꿀까요? 데이터는 지우지 않아요.",
+      secondary: true,
+    });
+  }
   // filter(Boolean) drops the genre part when a project has no genres yet.
   const summary = [
     statusLabel(project.status, project.publishedAt, now),
@@ -97,10 +114,13 @@ export default async function ProjectPage({ params, searchParams }: {
       title={project.title}
       breadcrumb={[{ label: "프로젝트 목록", href: `/?range=${days}` }, { label: project.title }]}
       actions={
-        <Link href={`/upload?projectId=${project.uuid}&range=${days}`} className={ui.button}>
-          <Icon name="plus" />
-          캠페인 추가
-        </Link>
+        <div className={ui.row}>
+          <StatusActions uuid={project.uuid} actions={statusActions} />
+          <Link href={`/upload?projectId=${project.uuid}&range=${days}`} className={ui.button}>
+            <Icon name="plus" />
+            캠페인 추가
+          </Link>
+        </div>
       }
     >
       <p className={ui.muted}>{summary}</p>

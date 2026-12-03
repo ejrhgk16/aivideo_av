@@ -18,7 +18,7 @@ export type Operator = { uuid: string; loginId: string; displayName: string | nu
 /** The admin is reachable through a link, so the dev seed's admin/admin must not open it. */
 export const MIN_OPERATOR_PASSWORD_LENGTH = 12;
 
-function sessionSecret() {
+export function sessionSecret() {
   const secret = process.env.ADMIN_SESSION_SECRET;
   if (!secret || secret.length < 32) {
     throw new Error("ADMIN_SESSION_SECRET must be set to at least 32 characters.");
