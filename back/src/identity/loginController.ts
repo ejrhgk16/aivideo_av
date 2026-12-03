@@ -15,6 +15,7 @@ import {
   LoginFailedException,
   TooManyLoginAttemptsException,
 } from '../common/error/error.customExceptions.js';
+import { clientIp } from '../common/http/clientIp.js';
 import { clearRefreshCookie, readRefreshCookie, usesRefreshCookie, webSession } from './refreshCookie.js';
 import { LoginAttemptLimiter } from './loginAttemptLimiter.js';
 import { LoginService } from './loginService.js';
@@ -53,8 +54,8 @@ export class LoginController {
       throw new InvalidLoginInputException();
     }
 
-    // Without an Express "trust proxy" setting this is the direct peer address, not X-Forwarded-For.
-    const ip = request.ip ?? request.socket?.remoteAddress ?? 'unknown';
+    // Same resolution as the other IP limits: TRUST_PROXY decides whether X-Forwarded-For is read.
+    const ip = clientIp(request);
     const retryAfter = this.loginAttempts.retryAfterSeconds(ip, input.loginId);
     if (retryAfter > 0) {
       response.setHeader('Retry-After', String(retryAfter));

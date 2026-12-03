@@ -47,7 +47,7 @@ DB 저장·비교와 API 전달은 UTC다. 세션 시간대·드라이버·기�
 | --- | --- | --- |
 | 1 | 배포 브랜치 | 운영은 `main`에서만 빌드·배포한다. `dev`는 통합 브랜치이며 `dev` → `main` PR 병합 후 `main`에서 build·lint·test가 통과한 커밋만 배포한다 |
 | 2 | `NODE_ENV=production` | 프로세스 환경에 명시한다. 미지정도 운영으로 취급하지만 명시를 필수로 운영한다. `development`면 가짜 소셜 로그인·개발용 광고 보상·`DB_SYNCHRONIZE`가 켜진다 |
-| 3 | `TRUST_PROXY` | 로드밸런서·CDN 뒤면 신뢰할 프록시 수(1개면 `1`) 또는 프록시 대역. 비우면 모든 사용자가 같은 IP로 보여 로그인·재생 세션·분석 이벤트 IP 한도를 함께 쓴다. `true`는 시작 거부 |
+| 3 | `TRUST_PROXY` (백엔드·관리자 각각) | 로드밸런서·CDN 뒤면 신뢰할 프록시 수 또는 프록시 대역. 로드밸런서 하나 뒤에 두는 흔한 배포는 `1`, 로드밸런서 앞에 CDN이 하나 더 있으면 `2`. 백엔드 환경과 관리자 환경([관리자 README](../admin/README.md#로그인)) 모두에 그 서버 앞 프록시 기준으로 넣는다. 비우면 모든 사용자가 같은 IP로 보여 백엔드는 로그인·재생 세션·분석 이벤트 IP 한도를, 관리자는 로그인 실패 한도를 함께 쓴다(관리자는 아이디 하나에 5회 틀리면 모든 운영자가 그 아이디로 15분간 못 들어온다). 숫자는 실제 프록시 수보다 크면 위조 주소를 믿게 되므로 크게 잡지 않는다. 서버는 프록시를 거쳐서만 열리게 한다. `true`는 백엔드 시작·관리자 첫 로그인에서 거부 |
 | 4 | JWT 키 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`을 개발과 다른 무작위 값으로. [인증 문서](../_docs/api/00-overview/authentication.md) |
 | 5 | AWS·S3 | `AWS_REGION`, `S3_BUCKET`, 자격 증명(액세스 키 또는 IAM 역할, `s3:GetObject`). 버킷은 비공개 유지. 버킷 CORS에 앱 origin `GET`·`HEAD`, 관리자 origin `PUT`·`GET`·`HEAD` 허용(아래 JSON). 관리자에는 별도 IAM 자격 증명(`dramas/*`에 `s3:PutObject`·`s3:GetObject`·`s3:DeleteObject`, [관리자 README](../admin/README.md#환경실행))과 같은 `AWS_REGION`·`S3_BUCKET`을 넣는다. 없으면 재생 API 503, 관리자 업로드 실패 |
 | 6 | 소셜 로그인 키 | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`(`KAKAO_CLIENT_SECRET`은 활성화 시), `NAVER_CLIENT_ID`/`NAVER_CLIENT_SECRET`. 키가 없는 제공자는 운영에서 503(가짜 제공자는 개발 전용) |

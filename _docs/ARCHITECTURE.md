@@ -78,6 +78,7 @@ Operator web app (Next.js App Router). It reads and writes the same MySQL databa
 | `src/components/` | Shared admin UI, tables, and charts. |
 | `src/lib/db.ts` | MySQL connection pool. |
 | `src/lib/auth.ts`, `session.ts`, `password.ts` | Operator login against the hashed `users.password` and signed session cookie. |
+| `src/lib/loginAttempts.ts`, `clientIp.ts` | In-memory login failure limit (same rules and env as the backend limiter) keyed by the client IP that `TRUST_PROXY` allows to be read from `X-Forwarded-For`. |
 | `src/lib/catalog.ts` | Drama/episode catalog reads. |
 | `src/lib/uploadValidation.ts` | Upload form rules shared by the browser and server actions (fields, WebP/MP4 type and size, duration sanity). |
 | `src/lib/upload.ts`, `uploadPlan.ts`, `mediaKeys.ts`, `storage.ts` | Upload flow: plan UUIDs/storage keys and a signed plan token, presigned S3 PUT URLs (the browser uploads directly), HeadObject checks, one transaction inserting `SCHEDULED` dramas/episodes with `content_videos`/`content_images`, and deletion of unreferenced objects on failure. |
