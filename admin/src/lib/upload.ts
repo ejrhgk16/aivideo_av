@@ -2,11 +2,21 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
-import type { PoolConnection } from "mysql2/promise";
+import type { Pool, PoolConnection } from "mysql2/promise";
 
-import { listProjects } from "@/lib/catalog";
+import { getProject, listProjects } from "@/lib/catalog";
 import { db } from "@/lib/db";
-import type { UploadErrors } from "@/lib/uploadValidation";
+import { episodeCoverKey, episodeVideoKey, posterKey } from "@/lib/mediaKeys";
+import type { ObjectStorage } from "@/lib/storage";
+import { UPLOAD_PLAN_TTL_MS, type PlannedFile, type UploadPlan } from "@/lib/uploadPlan";
+import {
+  UPLOAD_FILE_RULES,
+  parseReleaseAt,
+  validateUpload,
+  type FileMeta,
+  type UploadErrors,
+  type UploadInput,
+} from "@/lib/uploadValidation";
 
 export type UploadOptions = {
   companies: { uuid: string; name: string }[];
@@ -32,16 +42,60 @@ export async function loadUploadOptions(): Promise<UploadOptions> {
   };
 }
 
-/** Validated values. newProject is null when the campaign is added to the existing project projectUuid. */
-export type UploadRecord = {
-  newProject: { title: string; companyUuid: string; genreId: string; description: string } | null;
-  projectUuid: string;
-  episodeNumber: number;
-  campaignTitle: string;
-  durationMs: number;
-  pricePoints: number;
-  releaseAt: Date;
-};
+export type PlanResult = { errors: UploadErrors } | { plan: UploadPlan };
+
+/** Validates the form against the DB and decides UUIDs and storage keys. Nothing is written yet. */
+export async function planUpload(input: UploadInput, now: Date): Promise<PlanResult> {
+  const existing = input.mode === "existing" && input.projectUuid ? await getProject(input.projectUuid) : null;
+  const episodeNumbers = existing?.campaigns.map((campaign) => campaign.episodeNumber) ?? [];
+  const errors = validateUpload(input, episodeNumbers, now);
+  const releaseAt = parseReleaseAt(input.releaseAt);
+  if (input.mode === "existing" && input.projectUuid && !existing) {
+    errors.project = "선택한 프로젝트를 찾지 못했어요. 다시 선택해 주세요.";
+  }
+  if (input.mode === "new" && !Object.keys(errors).length) {
+    // Checked before the upload too, so a stale choice does not cost a 500 MB upload.
+    Object.assign(errors, (await findProjectRefs(db, input.companyUuid, input.genreId)).errors);
+  }
+  if (Object.keys(errors).length || !releaseAt || !input.video) return { errors };
+
+  const dramaUuid = existing?.uuid ?? randomUUID();
+  const episodeUuid = randomUUID();
+  const file = (field: PlannedFile["field"], meta: FileMeta, key: (uuid: string) => string): PlannedFile => {
+    const uuid = randomUUID();
+    const rule = field === "video" ? UPLOAD_FILE_RULES.video : UPLOAD_FILE_RULES.image;
+    return { field, uuid, key: key(uuid), contentType: rule.contentType, size: meta.size };
+  };
+  const files = [
+    ...(input.mode === "new" && input.poster ? [file("poster", input.poster, (uuid) => posterKey(dramaUuid, uuid))] : []),
+    file("video", input.video, (uuid) => episodeVideoKey(dramaUuid, episodeUuid, uuid)),
+    ...(input.cover ? [file("cover", input.cover, (uuid) => episodeCoverKey(dramaUuid, episodeUuid, uuid))] : []),
+  ];
+  return {
+    plan: {
+      exp: now.getTime() + UPLOAD_PLAN_TTL_MS,
+      newProject:
+        input.mode === "new"
+          ? {
+              title: input.projectTitle.trim(),
+              companyUuid: input.companyUuid,
+              genreId: input.genreId,
+              description: input.description.trim(),
+            }
+          : null,
+      dramaUuid,
+      episode: {
+        uuid: episodeUuid,
+        number: Number(input.episodeNumber),
+        title: input.campaignTitle.trim(),
+        durationMs: Number(input.durationMs),
+        pricePoints: Number(input.price),
+      },
+      releaseAt: releaseAt.toISOString(),
+      files,
+    },
+  };
+}
 
 export type UploadResult = { errors: UploadErrors } | { project: { uuid: string; title: string } };
 
@@ -51,13 +105,52 @@ const isDuplicateEpisode = (error: unknown) =>
   error.code === "ER_DUP_ENTRY" &&
   error.message.includes("uq_episodes_drama_id_episode_number");
 
-/** Saves everything as SCHEDULED in one transaction. The public app only serves PUBLISHED rows. */
-export async function saveUpload(record: UploadRecord): Promise<UploadResult> {
+/**
+ * Checks every uploaded object against the plan, then saves the rows as SCHEDULED in one transaction.
+ * On any failure the rows are rolled back and the uploaded objects deleted. The public app only serves PUBLISHED rows.
+ */
+export async function finalizeUpload(plan: UploadPlan, storage: ObjectStorage): Promise<UploadResult> {
+  let result: UploadResult;
+  try {
+    const errors = await checkObjects(plan, storage);
+    result = Object.keys(errors).length ? { errors } : await saveRows(plan);
+  } catch (error) {
+    await discardUpload(plan, storage).catch((cleanupError) => console.error(cleanupError));
+    throw error;
+  }
+  if (!("project" in result)) await discardUpload(plan, storage);
+  return result;
+}
+
+async function checkObjects(plan: UploadPlan, storage: ObjectStorage): Promise<UploadErrors> {
+  const errors: UploadErrors = {};
+  for (const file of plan.files) {
+    const object = await storage.head(file.key);
+    if (!object || object.size !== file.size || object.contentType !== file.contentType) {
+      errors[file.field] = "업로드한 파일을 확인하지 못했어요. 다시 저장해 주세요.";
+    }
+  }
+  return errors;
+}
+
+/** Deletes the plan's objects that no saved row points at, so a retried or late call never removes live media. */
+export async function discardUpload(plan: UploadPlan, storage: ObjectStorage): Promise<void> {
+  const keys = plan.files.map((file) => file.key);
+  const [rows] = await db.query<RowDataPacket[]>(
+    `SELECT storage_key AS storageKey FROM content_images WHERE storage_key IN (?)
+     UNION SELECT storage_key FROM content_videos WHERE storage_key IN (?)`,
+    [keys, keys],
+  );
+  const saved = new Set(rows.map((row) => row.storageKey as string));
+  for (const key of keys) if (!saved.has(key)) await storage.remove(key);
+}
+
+async function saveRows(plan: UploadPlan): Promise<UploadResult> {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
-    const result = await insertRows(connection, record);
-    await ("errors" in result ? connection.rollback() : connection.commit());
+    const result = await insertRows(connection, plan);
+    await ("project" in result ? connection.commit() : connection.rollback());
     return result;
   } catch (error) {
     await connection.rollback();
@@ -68,49 +161,64 @@ export async function saveUpload(record: UploadRecord): Promise<UploadResult> {
   }
 }
 
-async function insertRows(connection: PoolConnection, record: UploadRecord): Promise<UploadResult> {
-  let project: { id: number; uuid: string; title: string };
-  if (record.newProject) {
-    const { title, companyUuid, genreId, description } = record.newProject;
-    const [companies] = await connection.query<RowDataPacket[]>(
-      "SELECT id FROM production_companies WHERE uuid = ? AND status = 'ACTIVE'",
-      [companyUuid],
-    );
-    const [genres] = await connection.query<RowDataPacket[]>("SELECT id FROM genres WHERE id = ?", [genreId]);
-    const errors: UploadErrors = {};
-    if (!companies[0]) errors.company = "선택한 제작사를 쓸 수 없어요. 다시 선택해 주세요.";
-    if (!genres[0]) errors.genre = "선택한 장르를 찾지 못했어요. 다시 선택해 주세요.";
-    if (!companies[0] || !genres[0]) return { errors };
+async function findProjectRefs(connection: Pool | PoolConnection, companyUuid: string, genreId: string) {
+  const [companies] = await connection.query<RowDataPacket[]>(
+    "SELECT id FROM production_companies WHERE uuid = ? AND status = 'ACTIVE'",
+    [companyUuid],
+  );
+  const [genres] = await connection.query<RowDataPacket[]>("SELECT id FROM genres WHERE id = ?", [genreId]);
+  const errors: UploadErrors = {};
+  if (!companies[0]) errors.company = "선택한 제작사를 쓸 수 없어요. 다시 선택해 주세요.";
+  if (!genres[0]) errors.genre = "선택한 장르를 찾지 못했어요. 다시 선택해 주세요.";
+  return { errors, companyId: companies[0]?.id as number | undefined, genreId: genres[0]?.id as number | undefined };
+}
 
-    const uuid = randomUUID();
+async function insertRows(connection: PoolConnection, plan: UploadPlan): Promise<UploadResult> {
+  const releaseAt = new Date(plan.releaseAt);
+  let project: { id: number; title: string };
+  if (plan.newProject) {
+    const { title, companyUuid, genreId, description } = plan.newProject;
+    const refs = await findProjectRefs(connection, companyUuid, genreId);
+    if (!refs.companyId || !refs.genreId) return { errors: refs.errors };
+
     const [drama] = await connection.query<ResultSetHeader>(
       `INSERT INTO dramas (uuid, production_company_id, public_slug, title, short_description, synopsis, status, published_at)
        VALUES (?, ?, ?, ?, ?, ?, 'SCHEDULED', ?)`,
-      [uuid, companies[0].id, uuid, title, [...description].slice(0, 300).join(""), description, record.releaseAt],
+      [plan.dramaUuid, refs.companyId, plan.dramaUuid, title, [...description].slice(0, 300).join(""), description, releaseAt],
     );
-    await connection.query("INSERT INTO drama_genres (drama_id, genre_id) VALUES (?, ?)", [drama.insertId, genres[0].id]);
-    project = { id: drama.insertId, uuid, title };
+    await connection.query("INSERT INTO drama_genres (drama_id, genre_id) VALUES (?, ?)", [drama.insertId, refs.genreId]);
+    project = { id: drama.insertId, title };
   } else {
     // The lock keeps concurrent uploads to the same project in line.
     const [rows] = await connection.query<RowDataPacket[]>("SELECT id, title FROM dramas WHERE uuid = ? FOR UPDATE", [
-      record.projectUuid,
+      plan.dramaUuid,
     ]);
     if (!rows[0]) return { errors: { project: "선택한 프로젝트를 찾지 못했어요. 다시 선택해 주세요." } };
-    project = { id: rows[0].id, uuid: record.projectUuid, title: rows[0].title };
+    project = { id: rows[0].id, title: rows[0].title };
   }
 
-  await connection.query(
+  const { episode } = plan;
+  const [inserted] = await connection.query<ResultSetHeader>(
     `INSERT INTO episodes (uuid, drama_id, episode_number, title, synopsis, duration_ms, price_points, status, published_at)
      VALUES (?, ?, ?, ?, NULL, ?, ?, 'SCHEDULED', ?)`,
-    [
-      randomUUID(),
-      project.id,
-      record.episodeNumber,
-      record.campaignTitle,
-      record.durationMs,
-      record.pricePoints,
-      record.releaseAt,
-    ],
+    [episode.uuid, project.id, episode.number, episode.title, episode.durationMs, episode.pricePoints, releaseAt],
   );
-  return { project: { uuid: project.uuid, title: project.title } };
+  for (const file of plan.files) {
+    if (file.field === "video") {
+      await connection.query(
+        `INSERT INTO content_videos (uuid, content_type, content_id, kind, storage_key, duration_ms, display_order)
+         VALUES (?, 'EPISODE', ?, 'FULL', ?, ?, 1)`,
+        [file.uuid, inserted.insertId, file.key, episode.durationMs],
+      );
+    } else {
+      const [contentType, contentId, kind] =
+        file.field === "poster" ? ["DRAMA", project.id, "POSTER"] : ["EPISODE", inserted.insertId, "EPISODE_COVER"];
+      await connection.query(
+        `INSERT INTO content_images (uuid, content_type, content_id, kind, storage_key, display_order)
+         VALUES (?, ?, ?, ?, ?, 1)`,
+        [file.uuid, contentType, contentId, kind, file.key],
+      );
+    }
+  }
+  return { project: { uuid: plan.dramaUuid, title: project.title } };
 }

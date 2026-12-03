@@ -1,4 +1,5 @@
 import { DailyChart, Meter, RetentionChart } from "@/components/charts";
+import { StatusActions } from "@/components/StatusActions";
 import { EmptyState, KpiGrid, MetricDefinitions, Page, Panel, RangeTabs } from "@/components/ui";
 import ui from "@/components/ui.module.css";
 import { requireOperator } from "@/lib/auth";
@@ -61,6 +62,28 @@ export default async function CampaignPage({ params, searchParams }: {
         { label: campaign.project.title, href: `/projects/${campaign.project.uuid}?range=${days}` },
         { label: episode },
       ]}
+      actions={
+        <StatusActions
+          uuid={campaign.uuid}
+          actions={
+            campaign.status === "SCHEDULED"
+              ? [
+                  {
+                    change: "publishCampaign",
+                    label: "공개하기",
+                    confirm: "이 캠페인을 공개할까요? 공개 예정 일시 전이면 앱에는 그 시각부터 보여요.",
+                  },
+                  {
+                    change: "hideCampaign",
+                    label: "공개 취소",
+                    confirm: "이 캠페인을 숨김으로 바꿀까요? 데이터는 지우지 않아요.",
+                    secondary: true,
+                  },
+                ]
+              : []
+          }
+        />
+      }
     >
       <p className={ui.muted}>
         {`${release} · 길이 ${formatDuration(Math.round(campaign.durationMs / 1000))} · ${price}`}

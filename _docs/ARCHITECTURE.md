@@ -60,7 +60,8 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/common/pagination/` | Page parsing, offset/lookahead, and page responses; domains own sizes and queries. |
 | `src/common/runtimeEnv.ts` | The only `NODE_ENV` interpretation: unset is production; development-only behavior needs an explicit `development`. |
 | `src/common/database/` | DB configuration, entity registry, CLI DataSource, migrations, development seed, and the plaintext password hashing command (`hashPasswords.ts`). |
-| `src/content/mediaStorage.ts` | Media storage-key construction. |
+| `src/content/mediaStorage.ts` | Media storage-key construction. `admin/src/lib/mediaKeys.ts` repeats the poster, episode cover, and FULL video keys. |
+| `src/content/publishDue.ts` | CLI an external scheduler runs every minute: under a MySQL named lock, publishes `SCHEDULED` episodes (with a FULL video) and dramas (with a visible published episode) whose `published_at` has passed. Same rule as `admin/src/lib/publish.ts`; never changes `published_at` or non-`SCHEDULED` rows. |
 | `scripts/developmentEnv.mjs` | Cross-platform npm script wrapper that defaults `NODE_ENV=development` for local dev/test commands. |
 | `test/api/` | Postman HTTP suites and owned fixture/lock support. |
 | `test/unit/` | Internal rules and boundaries that HTTP cannot reproduce safely. |
@@ -71,12 +72,14 @@ Operator web app (Next.js App Router). It reads and writes the same MySQL databa
 
 | Path | Responsibility |
 | --- | --- |
-| `src/app/` | App Router routes: login, project list, project/campaign dashboards, upload. |
+| `src/app/` | App Router routes and server actions: login, project list, project/campaign dashboards with publish/cancel, upload. |
 | `src/components/` | Shared admin UI, tables, and charts. |
 | `src/lib/db.ts` | MySQL connection pool. |
 | `src/lib/auth.ts`, `session.ts`, `password.ts` | Operator login against the hashed `users.password` and signed session cookie. |
 | `src/lib/catalog.ts` | Drama/episode catalog reads. |
-| `src/lib/upload.ts`, `uploadValidation.ts` | Validation and transactional insert of `SCHEDULED` dramas/episodes. |
+| `src/lib/uploadValidation.ts` | Upload form rules shared by the browser and server actions (fields, WebP/MP4 type and size, duration sanity). |
+| `src/lib/upload.ts`, `uploadPlan.ts`, `mediaKeys.ts`, `storage.ts` | Upload flow: plan UUIDs/storage keys and a signed plan token, presigned S3 PUT URLs (the browser uploads directly), HeadObject checks, one transaction inserting `SCHEDULED` dramas/episodes with `content_videos`/`content_images`, and deletion of unreferenced objects on failure. |
+| `src/lib/publish.ts`, `src/components/StatusActions.tsx` | Publish and cancel (`HIDDEN`) buttons on the project and campaign screens; only `SCHEDULED` rows change. |
 | `src/lib/metrics.ts`, `sampleMetrics.ts` | Metric math and generated sample metrics. The back analytics daily tables (`episode_daily_stats`, `episode_daily_reach`) exist since analytics phase 1 but the admin screens do not read them yet. |
 | `tests/` | Vitest unit tests. |
 

@@ -35,7 +35,7 @@ npm --prefix back run start:dev
 
 이미지는 공개 S3 URL, FULL·PREVIEW 영상과 자막은 비공개다. 영상·자막 서명 URL은 모든 환경에서 권한 검사를 통과한 요청에만 발급하며 1시간 후 만료된다. 웹에서 재생하려면 버킷 CORS에 앱 origin의 `GET`·`HEAD`를 허용해야 한다. 서명에 필요한 설정·자격 증명이 없으면 서버 로그에 누락 항목(예: `S3_BUCKET is not set`, `AWS credentials unavailable`)을 남기고 503을 반환한다. 재생 권한은 [회차 계약](../_docs/api/04-playback/episodes.md), URL 노출은 [공통 규칙](../_docs/api/00-overview/conventions.md#미디어와-인증)을 따른다.
 
-이미지 키는 `src/content/mediaStorage.ts`로 생성하고 public ACL 없이 업로드한다. 허용 패턴은 `dramas/*/images/*/*.webp`, `dramas/*/episodes/*/images/*.webp`, `genres/*/images/*.webp`다. 로컬 이미지 API는 없다.
+이미지 키는 `src/content/mediaStorage.ts`로 생성하고 public ACL 없이 업로드한다. 허용 패턴은 `dramas/*/images/*/*.webp`, `dramas/*/episodes/*/images/*.webp`, `genres/*/images/*.webp`다. 회차 본편 영상은 `dramas/*/episodes/*/videos/*.mp4`(비공개)다. 관리자 업로드는 이 규칙의 포스터·회차 표지·본편 키를 `admin/src/lib/mediaKeys.ts`에 그대로 따라 쓴다([관리자 업로드](../admin/README.md#업로드)). 로컬 이미지 API는 없다.
 
 DB 저장·비교와 API 전달은 UTC다. 세션 시간대·드라이버·기존 기본값 확인은 [DB 시간 규칙](../_docs/AI_DRAMA_data_model/00-overview/common-rules.md#시간-저장비교-기준)을 따른다.
 
@@ -49,7 +49,7 @@ DB 저장·비교와 API 전달은 UTC다. 세션 시간대·드라이버·기�
 | 2 | `NODE_ENV=production` | 프로세스 환경에 명시한다. 미지정도 운영으로 취급하지만 명시를 필수로 운영한다. `development`면 가짜 소셜 로그인·개발용 광고 보상·`DB_SYNCHRONIZE`가 켜진다 |
 | 3 | `TRUST_PROXY` | 로드밸런서·CDN 뒤면 신뢰할 프록시 수(1개면 `1`) 또는 프록시 대역. 비우면 모든 사용자가 같은 IP로 보여 로그인·재생 세션·분석 이벤트 IP 한도를 함께 쓴다. `true`는 시작 거부 |
 | 4 | JWT 키 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`을 개발과 다른 무작위 값으로. [인증 문서](../_docs/api/00-overview/authentication.md) |
-| 5 | AWS·S3 | `AWS_REGION`, `S3_BUCKET`, 자격 증명(액세스 키 또는 IAM 역할, `s3:GetObject`). 버킷은 비공개 유지, 버킷 CORS에 앱 origin `GET`·`HEAD` 허용. 없으면 재생 API 503 |
+| 5 | AWS·S3 | `AWS_REGION`, `S3_BUCKET`, 자격 증명(액세스 키 또는 IAM 역할, `s3:GetObject`). 버킷은 비공개 유지. 버킷 CORS에 앱 origin `GET`·`HEAD`, 관리자 origin `PUT`·`GET`·`HEAD` 허용(아래 JSON). 관리자에는 별도 IAM 자격 증명(`dramas/*`에 `s3:PutObject`·`s3:GetObject`·`s3:DeleteObject`, [관리자 README](../admin/README.md#환경실행))과 같은 `AWS_REGION`·`S3_BUCKET`을 넣는다. 없으면 재생 API 503, 관리자 업로드 실패 |
 | 6 | 소셜 로그인 키 | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`(`KAKAO_CLIENT_SECRET`은 활성화 시), `NAVER_CLIENT_ID`/`NAVER_CLIENT_SECRET`. 키가 없는 제공자는 운영에서 503(가짜 제공자는 개발 전용) |
 | 7 | `SOCIAL_REDIRECT_URIS` | 운영 앱 콜백(`https://{앱 도메인}/auth/callback`)과 API 콜백(`https://{API 도메인}/auth/social/callback`)을 쉼표로. 운영 기본값은 빈 목록이라 비우면 소셜 로그인 불가. 각 제공자 콘솔 redirect URI와 정확히 일치 |
 | 8 | `WEB_CORS_ORIGINS` | 운영 웹 앱 origin만 |
@@ -58,7 +58,28 @@ DB 저장·비교와 API 전달은 UTC다. 세션 시간대·드라이버·기�
 | 11 | 마이그레이션 | `DB_SYNCHRONIZE=false` 확인 → `build` → `db:migration:show` → `db:migration:run`. 평문 비밀번호를 scrypt로 바꾸는 `HashUserPasswords20261203000000`은 **되돌릴 수 없으므로 반드시 10번 백업 후** 새 코드 배포와 같은 때에 실행한다(코드만 먼저 배포하면 평문 계정 로그인 실패). [비밀번호 해시 이관](#비밀번호-해시-이관) |
 | 12 | 서버 시작 | `start:prod` 후 로그에 설정 오류가 없는지, 재생·로그인이 되는지 확인 |
 | 13 | 일별 집계 예약 | 매일 00:10 KST에 `node dist/analytics/analyticsDaily.js`. [분석 일별 집계](#분석-일별-집계) |
-| 14 | seed 미실행 | `db:seed`는 운영에서 실행하지 않는다(개발 계정·포인트 생성, 운영 `NODE_ENV`에서는 거부) |
+| 14 | 콘텐츠 공개 예약 | 1분마다 `node dist/content/publishDue.js`. [콘텐츠 공개 예약](#콘텐츠-공개-예약) |
+| 15 | seed 미실행 | `db:seed`는 운영에서 실행하지 않는다(개발 계정·포인트 생성, 운영 `NODE_ENV`에서는 거부) |
+
+5번 버킷 CORS(콘솔 → 버킷 → 권한 → CORS). `{앱 origin}`·`{관리자 origin}`은 `https://…` 형태의 운영 주소로 바꾼다. 개발 버킷에는 로컬 관리자 `http://127.0.0.1:3001`과 앱 `http://localhost:8081`을 넣는다.
+
+```json
+[
+  {
+    "AllowedOrigins": ["{앱 origin}"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": ["*"],
+    "MaxAgeSeconds": 3000
+  },
+  {
+    "AllowedOrigins": ["{관리자 origin}"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["content-type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3000
+  }
+]
+```
 
 ## 소셜 로그인 설정
 
@@ -138,6 +159,21 @@ npm --prefix back run analytics:daily -- --date 2026-12-01   # 특정 KST 날짜
 - 동시 실행은 MySQL 이름 잠금(`GET_LOCK('aivideo.analytics_daily', 0)`)으로 막는다. 종료 코드: 0 성공, 1 실패, 2 다른 실행이 잠금을 잡고 있어 아무것도 바꾸지 않음.
 - 하루를 넘겨 실행하지 못했으면 빠진 날짜를 `--date`로 하나씩 다시 계산한다. 90일이 지나 원본이 지워진 날짜는 다시 계산할 수 없다.
 - 탈퇴 사용자 원본 삭제는 탈퇴 기능과 함께 붙인다(`TODO(account withdrawal)`).
+
+## 콘텐츠 공개 예약
+
+관리자 업로드는 작품·회차를 `SCHEDULED`로 저장한다. 공개 예정 일시(`published_at`)가 지난 `SCHEDULED` 행은 외부 스케줄러가 CLI로 공개한다. 관리자 화면의 공개하기 버튼과 같은 규칙이다(`admin/src/lib/publish.ts`).
+
+```powershell
+npm --prefix back run build
+$env:NODE_ENV = 'production'                 # 로컬 개발 DB면 'development'
+npm --prefix back run content:publish-due    # = node dist/content/publishDue.js
+```
+
+- **스케줄러 설정(운영자):** `back/` 폴더에서 `node dist/content/publishDue.js`를 **1분마다** 실행한다. 예: cron `* * * * *`. 앱은 `published_at`이 지나야 보여 주므로, 실행 간격만큼 늦게 보일 수 있다. 실행 환경에는 API와 같은 `NODE_ENV`·`DB_*` 값이 필요하다. 아직 배포 환경에 등록되지 않았다.
+- 한 트랜잭션에서 ① `published_at`이 지났고 `FULL` 영상이 있는 `SCHEDULED` 회차 → `PUBLISHED`, ② `published_at`이 지났고 이미 보이는 공개 회차가 있는 `SCHEDULED` 작품 → `PUBLISHED`. 영상이 없는 회차(재생 404)와 볼 회차가 없는 작품은 공개하지 않는다.
+- `published_at`은 바꾸지 않고, `PUBLISHED`·`HIDDEN` 행은 건드리지 않는다. 다시 실행해도 결과가 같으므로 실패하면 그냥 다시 실행한다. 공개 취소는 관리자 화면에서 `HIDDEN`으로 바꾼다(삭제 없음).
+- 동시 실행은 MySQL 이름 잠금(`GET_LOCK('aivideo.content_publish_due', 0)`)으로 막는다. 종료 코드: 0 성공, 1 실패, 2 다른 실행이 잠금을 잡고 있어 아무것도 바꾸지 않음.
 
 ## Seed·마이그레이션
 

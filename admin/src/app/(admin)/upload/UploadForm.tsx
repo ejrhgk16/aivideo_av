@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { Icon } from "@/components/Icon";
 import { Field, Panel } from "@/components/ui";
@@ -9,32 +9,51 @@ import ui from "@/components/ui.module.css";
 import type { UploadOptions } from "@/lib/upload";
 import {
   UPLOAD_FIELD_LABELS,
+  UPLOAD_FILE_RULES,
   validateUpload,
+  type FileMeta,
   type UploadField,
   type UploadInput,
 } from "@/lib/uploadValidation";
-import { submitUpload, type UploadState } from "./actions";
+import { abortUpload, prepareUpload, saveUpload, type SavedUpload } from "./actions";
 import styles from "./upload.module.css";
 
 type Mode = UploadInput["mode"];
-type PickedFile = { name: string; size: number };
+type Phase = "idle" | "preparing" | "uploading" | "saving";
 
 const emptyForm = {
   projectTitle: "",
   companyUuid: "",
   genreId: "",
   description: "",
-  poster: null as PickedFile | null,
+  poster: null as File | null,
   /** null shows the next free number for the chosen project. */
   episodeNumber: null as string | null,
   campaignTitle: "",
-  video: null as PickedFile | null,
+  video: null as File | null,
   durationMs: "",
-  cover: null as PickedFile | null,
+  cover: null as File | null,
   price: "0",
   releaseAt: "",
 };
 type Form = typeof emptyForm;
+
+const fileMeta = (file: File | null): FileMeta | null => (file ? { name: file.name, type: file.type, size: file.size } : null);
+const imageAccept = `${UPLOAD_FILE_RULES.image.extension},${UPLOAD_FILE_RULES.image.contentType}`;
+const videoAccept = `${UPLOAD_FILE_RULES.video.extension},${UPLOAD_FILE_RULES.video.contentType}`;
+
+/** PUTs the file straight to S3. XMLHttpRequest rather than fetch, because fetch reports no upload progress. */
+function putFile(url: string, file: File, contentType: string, onProgress: (loaded: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("PUT", url);
+    request.setRequestHeader("Content-Type", contentType);
+    request.upload.onprogress = (event) => onProgress(event.loaded);
+    request.onload = () => (request.status >= 200 && request.status < 300 ? resolve() : reject(new Error(`PUT ${request.status}`)));
+    request.onerror = () => reject(new Error("PUT failed"));
+    request.send(file);
+  });
+}
 
 const formatFileSize = (size: number) =>
   size >= 1_048_576 ? `${(size / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
@@ -74,20 +93,21 @@ function Choice({ name, value, label, checked, onChange }: {
   );
 }
 
-function FileField({ id, label, accept, required, error, file, onPick }: {
+function FileField({ id, label, accept, required, error, hint, file, onPick }: {
   id: string;
   label: string;
   accept: string;
   required?: boolean;
   error?: string;
-  file: PickedFile | null;
+  hint?: string;
+  file: File | null;
   onPick: (file: File) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
-    <Field label={label} required={required} error={error}>
+    <Field label={label} required={required} error={error} hint={hint}>
       <div className={ui.row}>
-        {/* No name attribute, so the file itself is never sent. */}
+        {/* No name attribute: the file goes straight to S3, never through the server action. */}
         <input
           ref={input}
           type="file"
@@ -121,9 +141,11 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
   range: number;
   releasePlaceholder: string;
 }) {
-  const [state, formAction, pending] = useActionState(submitUpload, {});
-  // "다시 입력하기" hides the last result without another server round trip.
-  const [dismissed, setDismissed] = useState<UploadState | null>(null);
+  const [state, setState] = useState<SavedUpload>({});
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [progress, setProgress] = useState(0);
+  // Fixed at submit: the refreshed page shows the next free episode number afterwards.
+  const [savedSummary, setSavedSummary] = useState("");
   const [mode, setMode] = useState<Mode>(initialProjectUuid ? "existing" : "new");
   const [projectUuid, setProjectUuid] = useState(initialProjectUuid ?? "");
   const [form, setForm] = useState(emptyForm);
@@ -142,38 +164,76 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
     companyUuid: form.companyUuid,
     genreId: form.genreId,
     description: form.description,
-    posterName: form.poster?.name ?? "",
+    poster: fileMeta(form.poster),
     projectUuid,
     episodeNumber,
     campaignTitle: form.campaignTitle,
-    videoName: form.video?.name ?? "",
+    video: fileMeta(form.video),
     durationMs: form.durationMs,
+    cover: fileMeta(form.cover),
     price: form.price,
     releaseAt: form.releaseAt,
   };
   const serverErrors = sentInput === JSON.stringify(input) ? state.errors : undefined;
   const errors = { ...serverErrors, ...(checkedAt ? validateUpload(input, takenNumbers, checkedAt) : {}) };
   const errorKeys = (Object.keys(UPLOAD_FIELD_LABELS) as UploadField[]).filter((key) => errors[key]);
-  const saved = state === dismissed ? undefined : state.saved;
+  const saved = state.saved;
 
   const update = (values: Partial<Form>) => setForm((previous) => ({ ...previous, ...values }));
 
   async function pickVideo(file: File) {
     latestVideo.current = file;
-    update({ video: { name: file.name, size: file.size }, durationMs: "" });
+    update({ video: file, durationMs: "" });
     const durationMs = await readDurationMs(file);
     if (latestVideo.current === file) update({ durationMs });
   }
 
-  // Dispatched by hand rather than through <form action>, which would reset the controlled fields afterwards.
-  function submit(event: FormEvent<HTMLFormElement>) {
+  // 1) the server validates and returns presigned PUT URLs, 2) the browser uploads each file to S3,
+  // 3) the server checks the objects and writes the rows. A failed upload removes what reached S3.
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (phase !== "idle") return;
     const now = new Date();
     setCheckedAt(now);
     if (Object.keys(validateUpload(input, takenNumbers, now)).length) return;
     setSentInput(JSON.stringify(input));
-    const formData = new FormData(event.currentTarget);
-    startTransition(() => formAction(formData));
+    setState({});
+    setPhase("preparing");
+    try {
+      const prepared = await prepareUpload(input);
+      if (!prepared.plan || !prepared.uploads) {
+        setState(prepared);
+        return;
+      }
+      setPhase("uploading");
+      const files = { poster: form.poster, video: form.video, cover: form.cover };
+      const total = prepared.uploads.reduce((sum, upload) => sum + (files[upload.field]?.size ?? 0), 0);
+      let done = 0;
+      try {
+        for (const upload of prepared.uploads) {
+          const file = files[upload.field];
+          if (!file) throw new Error(`Missing ${upload.field}`);
+          await putFile(upload.url, file, upload.contentType, (loaded) =>
+            setProgress(Math.floor(((done + loaded) / total) * 100)),
+          );
+          done += file.size;
+        }
+      } catch (error) {
+        console.error(error);
+        void abortUpload(prepared.plan);
+        setState({ message: "파일을 올리지 못했어요. 네트워크를 확인하고 다시 저장해 주세요." });
+        return;
+      }
+      setPhase("saving");
+      setSavedSummary(`${episodeNumber}화 ${form.campaignTitle.trim()} · ${form.video?.name ?? ""}`);
+      setState(await saveUpload(prepared.plan));
+    } catch (error) {
+      console.error(error);
+      setState({ message: "저장하지 못했어요. 잠시 후 다시 시도해 주세요." });
+    } finally {
+      setPhase("idle");
+      setProgress(0);
+    }
   }
 
   function reset() {
@@ -181,7 +241,7 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
     setForm(emptyForm);
     setCheckedAt(null);
     setSentInput(null);
-    setDismissed(state);
+    setState({});
   }
 
   if (saved) {
@@ -191,8 +251,11 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
           <span className={styles.successIcon}><Icon name="check-circle" size={22} /></span>
           <h2 ref={focusOnMount} tabIndex={-1} className={styles.successTitle}>저장했어요</h2>
         </div>
-        <p>{saved.summary}</p>
-        <p className={ui.muted}>공개 예정 상태로 저장했어요. 파일은 올리지 않았고, 앱에는 아직 보이지 않아요.</p>
+        <p>{`${saved.projectTitle} · ${savedSummary}`}</p>
+        <p className={ui.muted}>
+          파일을 올리고 공개 예정 상태로 저장했어요. 앱에는 아직 보이지 않아요. 프로젝트 화면에서 공개하거나, 공개 예정
+          일시가 지나면 자동 공개 작업이 공개해요.
+        </p>
         <div className={ui.row}>
           <Link href={`/projects/${saved.projectUuid}?range=${range}`} className={ui.button}>프로젝트 보기</Link>
           <Link href={`/?range=${range}`} className={`${ui.button} ${ui.buttonSecondary}`}>프로젝트 목록으로</Link>
@@ -271,13 +334,13 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
             <FileField
               id="poster"
               label="포스터 이미지"
-              accept="image/*"
+              accept={imageAccept}
               required
               error={errors.poster}
+              hint="WebP · 10MB 이하"
               file={form.poster}
-              onPick={(file) => update({ poster: { name: file.name, size: file.size } })}
+              onPick={(file) => update({ poster: file })}
             />
-            <input type="hidden" name="posterName" value={form.poster?.name ?? ""} />
           </>
         ) : (
           <Field label="프로젝트" htmlFor="projectUuid" required error={errors.project}>
@@ -326,20 +389,21 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
         <FileField
           id="video"
           label="영상 파일"
-          accept="video/*"
+          accept={videoAccept}
           required
           error={errors.video}
+          hint="MP4 · 500MB 이하"
           file={form.video}
           onPick={pickVideo}
         />
-        <input type="hidden" name="videoName" value={form.video?.name ?? ""} />
-        <input type="hidden" name="durationMs" value={form.durationMs} />
         <FileField
           id="cover"
           label="표지 이미지"
-          accept="image/*"
+          accept={imageAccept}
+          error={errors.cover}
+          hint="WebP · 10MB 이하"
           file={form.cover}
-          onPick={(file) => update({ cover: { name: file.name, size: file.size } })}
+          onPick={(file) => update({ cover: file })}
         />
         <Field label="가격 포인트" htmlFor="price" required error={errors.price} hint="0이면 무료 회차예요.">
           <input
@@ -373,8 +437,14 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
       </Panel>
 
       <div className={ui.row}>
-        <button type="submit" disabled={pending} className={ui.button}>
-          {pending ? "저장하는 중…" : "저장하기"}
+        <button type="submit" disabled={phase !== "idle"} className={ui.button}>
+          {phase === "preparing"
+            ? "준비하는 중…"
+            : phase === "uploading"
+              ? `파일 올리는 중… ${progress}%`
+              : phase === "saving"
+                ? "저장하는 중…"
+                : "저장하기"}
         </button>
         <p aria-live="polite" className={styles.errorSummary}>
           {errorKeys.length

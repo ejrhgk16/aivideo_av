@@ -2,84 +2,79 @@
 
 import { refresh } from "next/cache";
 
-import { requireOperator } from "@/lib/auth";
-import { getProject } from "@/lib/catalog";
-import { saveUpload } from "@/lib/upload";
-import { parseReleaseAt, validateUpload, type UploadErrors, type UploadInput } from "@/lib/uploadValidation";
+import { requireOperator, sessionSecret } from "@/lib/auth";
+import { s3Storage } from "@/lib/storage";
+import { discardUpload, finalizeUpload, planUpload } from "@/lib/upload";
+import { createPlanToken, readPlanToken, type PlannedFile } from "@/lib/uploadPlan";
+import { readUploadInput, type UploadErrors } from "@/lib/uploadValidation";
 
-export type UploadState = {
+// Files never pass through these actions (Server Actions cap the body at 1 MB). The browser PUTs each file straight
+// to S3 with a presigned URL from prepareUpload, then calls saveUpload, which checks the objects and writes the rows.
+
+export type PreparedUpload = {
   errors?: UploadErrors;
-  /** Shown when saving failed for a reason the operator cannot fix in a field. */
+  /** Shown when the step failed for a reason the operator cannot fix in a field. */
   message?: string;
-  saved?: { projectUuid: string; summary: string };
+  plan?: string;
+  uploads?: { field: PlannedFile["field"]; url: string; contentType: string }[];
 };
 
-export async function submitUpload(_previous: UploadState, formData: FormData): Promise<UploadState> {
+export type SavedUpload = {
+  errors?: UploadErrors;
+  message?: string;
+  saved?: { projectUuid: string; projectTitle: string };
+};
+
+const FAILED = "저장하지 못했어요. 잠시 후 다시 시도해 주세요.";
+const EXPIRED = "업로드 준비가 만료됐어요. 다시 저장해 주세요.";
+
+export async function prepareUpload(rawInput: unknown): Promise<PreparedUpload> {
   await requireOperator();
-  const text = (key: keyof UploadInput) => {
-    const value = formData.get(key);
-    return typeof value === "string" ? value : "";
-  };
-  const input: UploadInput = {
-    mode: text("mode") === "existing" ? "existing" : "new",
-    projectTitle: text("projectTitle"),
-    companyUuid: text("companyUuid"),
-    genreId: text("genreId"),
-    description: text("description"),
-    posterName: text("posterName"),
-    projectUuid: text("projectUuid"),
-    episodeNumber: text("episodeNumber"),
-    campaignTitle: text("campaignTitle"),
-    videoName: text("videoName"),
-    durationMs: text("durationMs"),
-    price: text("price"),
-    releaseAt: text("releaseAt"),
-  };
-
   try {
-    const existing = input.mode === "existing" && input.projectUuid ? await getProject(input.projectUuid) : null;
-    const episodeNumbers = existing?.campaigns.map((campaign) => campaign.episodeNumber) ?? [];
-    const errors = validateUpload(input, episodeNumbers, new Date());
-    const releaseAt = parseReleaseAt(input.releaseAt);
-    // Errors can come from a stale tab, so re-render with the current projects and episode numbers.
-    if (Object.keys(errors).length || !releaseAt) {
-      refresh();
-      return { errors };
-    }
-
-    const campaignTitle = input.campaignTitle.trim();
-    const result = await saveUpload({
-      newProject:
-        input.mode === "new"
-          ? {
-              title: input.projectTitle.trim(),
-              companyUuid: input.companyUuid,
-              genreId: input.genreId,
-              description: input.description.trim(),
-            }
-          : null,
-      projectUuid: input.projectUuid,
-      episodeNumber: Number(input.episodeNumber),
-      campaignTitle,
-      durationMs: Number(input.durationMs),
-      pricePoints: Number(input.price),
-      releaseAt,
-    });
+    const result = await planUpload(readUploadInput(rawInput), new Date());
     if ("errors" in result) {
+      // Errors can come from a stale tab, so re-render with the current projects and episode numbers.
       refresh();
       return { errors: result.errors };
     }
-
-    // Re-render this page so the project list and taken episode numbers include the new rows.
-    refresh();
-    return {
-      saved: {
-        projectUuid: result.project.uuid,
-        summary: `${result.project.title} · ${input.episodeNumber}화 ${campaignTitle} · ${input.videoName}`,
-      },
-    };
+    const uploads = await Promise.all(
+      result.plan.files.map(async ({ field, key, contentType, size }) => ({
+        field,
+        contentType,
+        url: await s3Storage.createPutUrl(key, contentType, size),
+      })),
+    );
+    return { plan: createPlanToken(result.plan, sessionSecret()), uploads };
   } catch (error) {
     console.error(error);
-    return { message: "저장하지 못했어요. 잠시 후 다시 시도해 주세요." };
+    return { message: FAILED };
+  }
+}
+
+export async function saveUpload(planToken: string): Promise<SavedUpload> {
+  await requireOperator();
+  const plan = readPlanToken(planToken, sessionSecret(), Date.now());
+  if (!plan) return { message: EXPIRED };
+  try {
+    const result = await finalizeUpload(plan, s3Storage);
+    // Re-render so the project list and taken episode numbers include the new rows.
+    refresh();
+    if ("errors" in result) return { errors: result.errors };
+    return { saved: { projectUuid: result.project.uuid, projectTitle: result.project.title } };
+  } catch (error) {
+    console.error(error);
+    return { message: FAILED };
+  }
+}
+
+/** Called when a browser PUT failed: removes whatever part of the upload reached S3. */
+export async function abortUpload(planToken: string): Promise<void> {
+  await requireOperator();
+  const plan = readPlanToken(planToken, sessionSecret(), Date.now());
+  if (!plan) return;
+  try {
+    await discardUpload(plan, s3Storage);
+  } catch (error) {
+    console.error(error);
   }
 }

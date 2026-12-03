@@ -25,8 +25,28 @@ AI DRAMA 관리자 웹. Next.js(App Router)이며 백엔드와 같은 MySQL DB(`
 
 ## 업로드
 
-- 새 프로젝트는 `dramas`·`drama_genres`, 캠페인은 `episodes`에 한 트랜잭션으로 저장한다. 상태는 `SCHEDULED`이고 `published_at`은 입력한 공개 예정 일시(KST)를 UTC로 바꾼 값이다. 앱 API는 `PUBLISHED`만 내보내므로 앱에는 보이지 않는다.
-- 포스터·영상·표지 파일은 서버로 보내지 않고 저장하지도 않는다. 영상 길이만 브라우저에서 읽어 `duration_ms`로 저장한다.
+관리자 화면만으로 S3 업로드 → DB 저장 → 공개까지 끝난다. 수동 S3 업로드나 SQL은 필요 없다.
+
+1. **준비(서버 액션 `prepareUpload`)**: 입력과 파일 정보(이름·형식·크기)를 검사하고 DB에서 제작사·장르·프로젝트·회차 번호를 확인한다. 작품·회차·이미지·영상 UUID와 저장 키를 정하고, 키마다 S3 presigned PUT URL(10분 유효, `Content-Type`·크기 고정)을 만든다. 정한 내용은 `ADMIN_SESSION_SECRET`으로 서명한 토큰(2시간 유효)으로 브라우저에 준다.
+2. **업로드(브라우저)**: 파일을 서버를 거치지 않고 S3에 직접 PUT한다(서버 액션 본문 한도 1MB). 실패하면 `abortUpload`가 올라간 객체를 지운다.
+3. **저장(서버 액션 `saveUpload`)**: 각 객체를 HeadObject로 확인(있는지, 크기, `Content-Type`)한 뒤 한 트랜잭션으로 `dramas`·`drama_genres`(새 프로젝트), `episodes`, `content_videos`(`EPISODE`·`FULL`·`display_order=1`), `content_images`(포스터 `DRAMA`·`POSTER`, 표지 `EPISODE`·`EPISODE_COVER`)를 넣는다. 확인이나 저장이 실패하면 롤백하고 올라간 객체를 지운다. 이미 저장된 행이 가리키는 객체는 지우지 않는다.
+
+| 파일 | 허용 | 저장 키(`back/src/content/mediaStorage.ts`와 같음, `src/lib/mediaKeys.ts`) |
+| --- | --- | --- |
+| 포스터(새 프로젝트 필수) | WebP, 10MB 이하 | `dramas/{작품}/images/poster/{이미지}.webp` |
+| 영상(필수) | MP4, 500MB 이하, 3시간 이하 | `dramas/{작품}/episodes/{회차}/videos/{영상}.mp4` |
+| 표지(선택) | WebP, 10MB 이하 | `dramas/{작품}/episodes/{회차}/images/{이미지}.webp` |
+
+- 저장 키 확장자가 `.webp`·`.mp4`로 정해져 있어 PNG·JPG는 받지 않는다(서버 변환 라이브러리를 들이지 않으려는 선택). WebP로 바꿔 올린다.
+- 영상 길이(`duration_ms`)는 브라우저가 읽은 메타데이터다. 서버는 1ms 이상·3시간 이하 정수인지만 확인한다(서버에 ffprobe를 두지 않음).
+- 상태는 `SCHEDULED`이고 `published_at`은 입력한 공개 예정 일시(KST)를 UTC로 바꾼 값이다. 앱 API는 `PUBLISHED`이면서 `published_at`이 지난 것만 내보낸다.
+
+## 공개·공개 취소
+
+- 프로젝트 화면 **공개하기**: 영상(`FULL`)이 있는 `SCHEDULED` 캠페인을 `PUBLISHED`로 바꾸고, 프로젝트가 `SCHEDULED`이면 공개 회차가 생긴 뒤 함께 공개한다. 캠페인 화면 **공개하기**는 그 회차와 (아직 `SCHEDULED`인) 프로젝트를 공개한다.
+- `published_at`은 바꾸지 않는다. 예정 일시 전에 공개하면 앱에는 그 시각부터 보인다.
+- **공개 취소**는 `SCHEDULED`인 프로젝트(와 그 `SCHEDULED` 캠페인) 또는 캠페인을 `HIDDEN`으로 바꾼다. 행은 지우지 않는다. 이미 `PUBLISHED`인 행은 공개·취소 어느 쪽도 바꾸지 않는다.
+- 예정 일시가 지난 `SCHEDULED` 행은 백엔드의 [콘텐츠 공개 예약](../back/README.md#콘텐츠-공개-예약) 명령이 같은 규칙으로 공개한다.
 
 ## 환경·실행
 
@@ -40,7 +60,26 @@ npm --prefix admin run dev
 | 설정 | 기준 |
 | --- | --- |
 | `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | 대상 MySQL 연결. 값은 `back/.env.development`와 같은 `root` 계정이다 |
-| `ADMIN_SESSION_SECRET` | 로그인 쿠키 서명 키. 32자 이상 무작위 값 |
+| `ADMIN_SESSION_SECRET` | 로그인 쿠키와 업로드 토큰 서명 키. 32자 이상 무작위 값 |
+| `AWS_REGION`, `S3_BUCKET` | 업로드 대상. 백엔드와 같은 값 |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | 관리자 전용 IAM 사용자 키. 비우면 SDK 기본 자격 증명 체인(IAM 역할 등). 아래 권한만 준다 |
+
+관리자 IAM 정책(버킷의 `dramas/*`만). HeadObject는 `s3:GetObject` 권한으로 동작하고, 실패 정리에 `s3:DeleteObject`가 필요하다. `s3:ListBucket`은 주지 않는다(없는 키 확인이 403으로 오며 코드가 "없음"으로 처리한다).
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::{버킷}/dramas/*"
+    }
+  ]
+}
+```
+
+브라우저가 S3에 직접 PUT하므로 버킷 CORS에 관리자 origin을 넣어야 한다. 전체 JSON은 [백엔드 운영 배포 체크리스트](../back/README.md#운영-배포-체크리스트) 5번에 있다. 로컬 개발은 개발 버킷에 `http://127.0.0.1:3001`을 넣는다.
 
 운영 빌드로 확인할 때:
 
