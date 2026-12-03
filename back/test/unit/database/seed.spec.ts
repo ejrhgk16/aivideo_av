@@ -14,7 +14,7 @@ import {
   ProductionCompany,
 } from '../../../src/content/entities/index.js';
 import { CollectionDrama, ContentCollection } from '../../../src/programming/entities/index.js';
-import { seedData } from '../../../src/common/database/seed.js';
+import { assertSeedAllowed, seedData } from '../../../src/common/database/seed.js';
 import initialData from '../../../src/common/database/seed/initialData.js';
 import { isPasswordHash, verifyPassword } from '../../../src/identity/passwordHash.js';
 
@@ -299,5 +299,14 @@ describe('database seed with numeric primary keys', () => {
     ).toMatchObject({ loginId: 'configured-admin', password: 'configured-password' });
     expect(rowsFor(Wallet)[0].availablePoints).toBe(35);
     expect(rowsFor(PointTransaction)).toHaveLength(1);
+  });
+});
+
+describe('database seed environment guard', () => {
+  it('runs only with an explicit development NODE_ENV', () => {
+    expect(() => assertSeedAllowed({ NODE_ENV: 'development' })).not.toThrow();
+    for (const env of [{}, { NODE_ENV: 'production' }, { NODE_ENV: 'test' }]) {
+      expect(() => assertSeedAllowed(env)).toThrow('Database seed runs only with NODE_ENV=development.');
+    }
   });
 });

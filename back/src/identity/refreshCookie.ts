@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { InvalidTokenException } from '../common/error/error.customExceptions.js';
 import { getWebCorsOrigins } from '../common/http/webCors.js';
+import { isLocalEnvironment } from '../common/runtimeEnv.js';
 
 export const refreshCookieName = 'auth.refreshToken';
 const refreshCookiePath = '/auth';
@@ -36,7 +37,7 @@ export function readRefreshCookie(request: Request): string | null {
 function refreshCookieOptions() {
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: !isLocalEnvironment(),
     sameSite: 'lax' as const,
     path: refreshCookiePath,
     maxAge: refreshCookieLifetime * 1000,

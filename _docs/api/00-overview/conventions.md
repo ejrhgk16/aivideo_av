@@ -34,9 +34,16 @@
 - 익명 작품 상세에는 무료 회차만 잠금 해제되고 시청기록은 `null`이다. 회차 재생은 익명 무료 회차를 허용하고 유료 익명 요청은 `AUTH_INVALID_TOKEN`(401), 인증된 미구매 요청은 `EPISODE_ACCESS_DENIED`(403)다.
 - `POST /auth/login`은 제공된 loginId/password를 scrypt 해시와 비교해 확인하고, 실패가 한도를 넘으면 429 `AUTH_TOO_MANY_LOGIN_ATTEMPTS`를 반환한다([로그인 시도 제한](../01-identity/login.md#로그인-시도-제한)). 성공하면 사용자 정보, 현재 포인트 잔액, 15분 Access JWT, 14일 Refresh JWT를 반환한다. Refresh는 매번 회전하며 해시 이력은 append-only다. 사용된 Refresh 재제출은 해당 로그인 전체를 폐기한다. 동시 갱신에서도 한 요청만 성공하고 후행 재사용은 로그인 전체를 폐기하므로 응답 유실 뒤 재시도는 재로그인을 요구할 수 있다. `POST /auth/logout`은 토큰 이력의 로그인만 폐기하며 반복 요청에도 204다. Access JWT는 로그아웃 후 최대 15분 유효할 수 있다.
 - Passport JWT Strategy와 필수·선택 Guard는 제품 API에 적용한다. 사용자 귀속 API는 검증된 payload UUID만 사용한다.
-- `POST /me/points/increase`와 `POST /me/episodes/:episodeUuid/purchaseSingle`은 Access JWT 필수다. 개발 환경 제한은 인증 통과 뒤 적용된다.
+- `POST /me/episodes/:episodeUuid/purchaseSingle`은 Access JWT 필수이며 모든 실행 환경에서 동작한다. 사용자 포인트 지급 API는 없다.
 - 로그인·토큰 저장·복원·갱신·폐기 및 프론트 공통 요청의 인증 규칙은 [전체 인증 방식](authentication.md)을 기준으로 한다.
-- `WEB_CORS_ORIGINS`의 정확한 origin만 CORS 요청과 웹 인증에 허용한다. 미설정 개발 기본값은 `http://localhost:8081`, 운영 기본값은 빈 목록이다.
+- `WEB_CORS_ORIGINS`의 정확한 origin만 CORS 요청과 웹 인증에 허용한다. 미설정 시 `NODE_ENV=development`·`test`의 기본값은 `http://localhost:8081`, 그 밖의 환경(미지정 포함)은 빈 목록이다.
 - 허용된 Origin만 정확히 반사하고 credentials를 허용한다. OPTIONS 허용 헤더는 `content-type`, `authorization`, `x-auth-transport`다. 와일드카드·임의 Origin 반사는 사용하지 않는다. Origin 검증은 CSRF 방어의 일부로 endpoint에서도 수행한다.
-- 웹 Refresh 쿠키는 HttpOnly·SameSite=Lax·Path=/auth·host-only이며 14일 후 만료한다. 운영 Secure 속성은 HTTPS를 전제로 한다. 서로 다른 사이트 간 쿠키는 보장하지 않는다.
+- 웹 Refresh 쿠키는 HttpOnly·SameSite=Lax·Path=/auth·host-only이며 14일 후 만료한다. Secure 속성은 `NODE_ENV=development`·`test`에서만 빠지고 그 밖의 환경(미지정 포함)에서는 켜지며 HTTPS를 전제로 한다. 서로 다른 사이트 간 쿠키는 보장하지 않는다.
 - 회차 재생은 공개 콘텐츠 조건과 유료 회차의 사용자별 entitlement를 확인한다. 프리뷰 재생은 공개 작품과 해당 작품 소유의 프리뷰 영상 여부만 확인하며 회차 entitlement와 무관하다.
+
+## 실행 환경(`NODE_ENV`)
+
+- 백엔드의 `NODE_ENV` 판단은 `back/src/common/runtimeEnv.ts` 한 곳에서 한다. 다른 코드는 `process.env.NODE_ENV`나 `ConfigService`의 `NODE_ENV`를 직접 비교하지 않는다.
+- 개발 전용 동작(소셜 로그인 가짜 제공자와 `/auth/social/dev/authorize`, `DB_SYNCHRONIZE` 기본 `true`, seed)은 `NODE_ENV=development`를 명시했을 때만 켜진다. localhost CORS·redirect 기본값과 Secure 없는 Refresh 쿠키는 `development`·`test`에서만 쓴다.
+- `NODE_ENV`가 없으면 `production`으로 본다. `.env.production`을 읽고 개발 전용 동작은 꺼지며 쿠키는 Secure다. 알 수 없는 값은 개발·테스트로 취급하지 않으며 DB 설정이 시작 시 거부한다.
+- 회차 구매·재생 등 제품 API는 실행 환경에 따라 열리거나 닫히지 않는다.

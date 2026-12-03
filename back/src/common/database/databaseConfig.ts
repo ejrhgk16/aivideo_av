@@ -4,19 +4,14 @@ import { fileURLToPath } from 'node:url';
 import type { DataSourceOptions } from 'typeorm';
 
 import { aiDramaEntities } from './entities.js';
+import { envFilePaths, isDevelopment, nodeEnv as readNodeEnv } from '../runtimeEnv.js';
 
 const supportedNodeEnvironments = ['development', 'test', 'production'] as const;
 
 export type DatabaseEnvironment = NodeJS.ProcessEnv;
 
-export function getDatabaseEnvFilePaths(
-  nodeEnv = process.env.NODE_ENV ?? 'development',
-): string[] {
-  return [`.env.${nodeEnv}`, '.env'];
-}
-
 export function loadDatabaseEnvironment(): DatabaseEnvironment {
-  for (const envFilePath of getDatabaseEnvFilePaths()) {
+  for (const envFilePath of envFilePaths()) {
     const absolutePath = resolve(process.cwd(), envFilePath);
 
     if (existsSync(absolutePath)) {
@@ -49,7 +44,7 @@ function parseSynchronize(
 export function createDatabaseOptions(
   env: DatabaseEnvironment = process.env,
 ): DataSourceOptions {
-  const nodeEnv = env.NODE_ENV ?? 'development';
+  const nodeEnv = readNodeEnv(env);
 
   if (!supportedNodeEnvironments.includes(nodeEnv as (typeof supportedNodeEnvironments)[number])) {
     throw new Error(
@@ -59,10 +54,10 @@ export function createDatabaseOptions(
 
   const synchronize = parseSynchronize(
     env.DB_SYNCHRONIZE,
-    nodeEnv === 'development',
+    isDevelopment(env),
   );
 
-  if (synchronize && nodeEnv !== 'development') {
+  if (synchronize && !isDevelopment(env)) {
     throw new Error(
       `DB_SYNCHRONIZE=true is only allowed in development (NODE_ENV=${nodeEnv}).`,
     );

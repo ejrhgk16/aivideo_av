@@ -24,14 +24,16 @@ describe('provider mode and allow-lists', () => {
     expect(providerMode('google', { NODE_ENV: 'production', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' })).toBe('real');
     expect(providerMode('google', { NODE_ENV: 'development', GOOGLE_CLIENT_ID: 'id' })).toBe('mock');
     expect(providerMode('kakao', { NODE_ENV: 'development', KAKAO_REST_API_KEY: 'rest' })).toBe('real');
-    expect(providerMode('naver', {})).toBe('mock');
+    expect(providerMode('naver', { NODE_ENV: 'development' })).toBe('mock');
+    expect(providerMode('naver', {})).toBe('unavailable');
     expect(providerMode('naver', { NODE_ENV: 'test' })).toBe('unavailable');
     expect(providerMode('naver', { NODE_ENV: 'production', NAVER_CLIENT_ID: ' ', NAVER_CLIENT_SECRET: 's' })).toBe('unavailable');
   });
 
-  it('defaults redirect URIs outside production and parses the configured list', () => {
+  it('defaults redirect URIs only in development or test and parses the configured list', () => {
     expect(allowedRedirectUris({ NODE_ENV: 'development' })).toContain(redirectUri);
     expect(allowedRedirectUris({ NODE_ENV: 'production' })).toEqual([]);
+    expect(allowedRedirectUris({})).toEqual([]);
     expect(allowedRedirectUris({ SOCIAL_REDIRECT_URIS: ' https://a.example/cb , ,https://b.example/cb' }))
       .toEqual(['https://a.example/cb', 'https://b.example/cb']);
     expect(nativeReturnUri({})).toBe('aivideo-av://auth/callback');

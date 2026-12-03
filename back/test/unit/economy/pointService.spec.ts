@@ -6,9 +6,7 @@ import { EpisodeEntitlement, PointTransaction, Wallet } from '../../../src/econo
 import { PointService } from '../../../src/economy/pointService.js';
 import {
   InsufficientPointsException,
-  PointBalanceOverflowException,
   PointEpisodeNotFoundException,
-  PointIdempotencyConflictException,
 } from '../../../src/common/error/error.customExceptions.js';
 
 const userUuid = '00000010-0000-4000-8000-000000000001';
@@ -38,7 +36,6 @@ function createFixture() {
     episodeLock: false,
     isolation: [] as string[],
     failEntitlementInsert: false,
-    duplicateKeyConflict: false,
   };
   let transactionQueue = Promise.resolve();
   const manager = {
@@ -59,19 +56,6 @@ function createFixture() {
       }
       if (entity === PointTransaction) {
         return {
-          findOneBy: async (where: { idempotencyKey: string }) =>
-            state.pointTransactions.find((row) => row.idempotencyKey === where.idempotencyKey) ?? null,
-          insert: async (row: Record<string, unknown>) => {
-            if (state.duplicateKeyConflict) {
-              throw {
-                driverError: {
-                  code: 'ER_DUP_ENTRY',
-                  sqlMessage: "Duplicate entry for key 'idempotency_key'",
-                },
-              };
-            }
-            state.pointTransactions.push({ ...row });
-          },
           create: (row: Record<string, unknown>) => ({ ...row }),
           save: async (row: Record<string, unknown>) => {
             const saved = { ...row, id: state.pointTransactions.length + 1 };
@@ -146,63 +130,6 @@ function createFixture() {
 }
 
 describe('PointService', () => {
-  it('increases points once and replays the original result for a matching key', async () => {
-    const { service, state } = createFixture();
-    const input = { amount: 25, idempotencyKey: 'grant-1', memo: null };
-    const first = await service.increase(userUuid, input);
-    state.wallet.availablePoints = 80;
-    const retry = await service.increase(userUuid, input);
-
-    expect(retry).toEqual(first);
-    expect(state.wallet.availablePoints).toBe(80);
-    expect(state.pointTransactions).toHaveLength(1);
-    expect(state.isolation).toEqual(['READ COMMITTED', 'READ COMMITTED']);
-  });
-
-  it('rejects key reuse with a different amount or transaction type', async () => {
-    const { service } = createFixture();
-    await service.increase(userUuid, { amount: 25, idempotencyKey: 'grant-1', memo: null });
-    await expect(service.increase(userUuid, {
-      amount: 26, idempotencyKey: 'grant-1', memo: null,
-    })).rejects.toBeInstanceOf(PointIdempotencyConflictException);
-  });
-
-  it('rejects a reused key with a different memo or original transaction owner/type', async () => {
-    const { service, state } = createFixture();
-    await service.increase(userUuid, { amount: 25, idempotencyKey: 'grant-1', memo: 'one' });
-    await expect(service.increase(userUuid, {
-      amount: 25, idempotencyKey: 'grant-1', memo: 'two',
-    })).rejects.toBeInstanceOf(PointIdempotencyConflictException);
-    state.pointTransactions[0].transactionType = 'EPISODE_UNLOCK';
-    await expect(service.increase(userUuid, {
-      amount: 25, idempotencyKey: 'grant-1', memo: 'one',
-    })).rejects.toBeInstanceOf(PointIdempotencyConflictException);
-    state.pointTransactions[0].transactionType = 'ADMIN_ADJUSTMENT';
-    state.pointTransactions[0].walletUserId = 8;
-    await expect(service.increase(userUuid, {
-      amount: 25, idempotencyKey: 'grant-1', memo: 'one',
-    })).rejects.toBeInstanceOf(PointIdempotencyConflictException);
-  });
-
-  it('maps a concurrent global idempotency-key collision to a conflict', async () => {
-    const { service, state } = createFixture();
-    state.duplicateKeyConflict = true;
-    await expect(service.increase(userUuid, {
-      amount: 10, idempotencyKey: 'raced-key', memo: null,
-    })).rejects.toBeInstanceOf(PointIdempotencyConflictException);
-    expect(state.wallet.availablePoints).toBe(100);
-  });
-
-  it('rejects an increase that exceeds the database INT range without writing', async () => {
-    const { service, state } = createFixture();
-    state.wallet.availablePoints = 2147483640;
-    await expect(service.increase(userUuid, {
-      amount: 8, idempotencyKey: 'grant-1', memo: null,
-    })).rejects.toBeInstanceOf(PointBalanceOverflowException);
-    expect(state.pointTransactions).toHaveLength(0);
-    expect(state.wallet.availablePoints).toBe(2147483640);
-  });
-
   it('charges the server episode price and links the ledger to a new entitlement', async () => {
     const { service, state } = createFixture();
     const result = await service.purchaseSingle(userUuid, episodeUuid);

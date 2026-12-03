@@ -1,11 +1,5 @@
 import type { PageResponse } from '../common/pagination/paginationResponses.js';
 
-export type IncreasePointsResponse = {
-  uuid: string;
-  amount: number;
-  balanceAfter: number;
-};
-
 export type PurchaseEpisodeResponse = {
   episodeUuid: string;
   entitlementUuid: string | null;

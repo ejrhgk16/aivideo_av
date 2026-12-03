@@ -50,28 +50,6 @@ export class PointEpisodeNotFoundException extends BaseException {
   }
 }
 
-export class InvalidPointIncreaseException extends BaseException {
-  constructor() {
-    super(ErrorCodeEnum.InvalidPointIncrease, 'InvalidPointIncrease', HttpStatus.BAD_REQUEST);
-  }
-}
-
-export class PointBalanceOverflowException extends BaseException {
-  constructor() {
-    super(ErrorCodeEnum.PointBalanceOverflow, 'PointBalanceOverflow', HttpStatus.BAD_REQUEST);
-  }
-}
-
-export class PointIdempotencyConflictException extends BaseException {
-  constructor() {
-    super(
-      ErrorCodeEnum.PointIdempotencyConflict,
-      'PointIdempotencyConflict',
-      HttpStatus.CONFLICT,
-    );
-  }
-}
-
 export class InsufficientPointsException extends BaseException {
   constructor() {
     super(ErrorCodeEnum.InsufficientPoints, 'InsufficientPoints', HttpStatus.CONFLICT);
