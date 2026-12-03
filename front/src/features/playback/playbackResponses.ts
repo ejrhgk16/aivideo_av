@@ -12,6 +12,8 @@ export type EpisodePlayback = {
   episodeNumber: number;
   durationMs: number;
   subtitles?: PlaybackSubtitle[];
+  /** Analytics session for this playback; null (or absent) means this playback sends no analytics events. */
+  playbackSessionId?: string | null;
 };
 
 export type PreviewPlayback = {

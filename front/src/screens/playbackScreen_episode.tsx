@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Modal, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
+import { AccessibilityInfo, AppState, Modal, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import Slider from '@react-native-community/slider';
@@ -18,6 +18,8 @@ import { useUser } from '@/features/user/UserProvider';
 import { removeSavedVideo, saveVideo } from '@/features/playback/savedVideos';
 import { useEpisodeSubtitles } from '@/features/playback/useEpisodeSubtitles';
 import { adRewardBusyLabel, useAdReward } from '@/features/economy/useAdReward';
+import { analyticsQueue } from '@/features/analytics/analyticsQueue';
+import { createPlaybackAnalyticsTracker } from '@/features/analytics/playbackAnalytics';
 
 type LoadState = 'loading' | 'loaded' | 'not-found' | 'error';
 type Props = { id: string; dramaId?: string };
@@ -118,6 +120,9 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
   const seeking = useRef(false);
   const focused = useRef(true);
   const previousPlaybackTime = useRef<number | null>(null);
+  // 지표용 재생 세션. 첫 포커스는 재생 응답의 세션을 쓰고, 포커스를 잃으면 닫으며, 다시 포커스되면 재생 API로 새 세션을 받는다.
+  const [analyticsSessionId, setAnalyticsSessionId] = useState<string | null>(playback.playbackSessionId ?? null);
+  const focusCount = useRef(0);
   const insets = useSafeAreaInsets();
   const subtitleTracks = playback.subtitles ?? [];
   const selectedSubtitle = subtitleTracks.find((track) => track.languageCode === preferredSubtitleLanguage)
@@ -181,6 +186,15 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
     focused.current = true;
     setIsFocused(true);
     let active = true;
+    focusCount.current += 1;
+    if (focusCount.current > 1 && !isRestoring) {
+      const version = sessionVersion;
+      void getEpisodePlayback(id).then((result) => {
+        if (!active || !isCurrentSession(version)) return;
+        // 다른 영상으로 바뀌었으면 지금 재생 중인 영상과 길이가 달라 지표를 보내지 않는다.
+        setAnalyticsSessionId(result.videoUuid === playback.videoUuid ? result.playbackSessionId ?? null : null);
+      }).catch(() => undefined);
+    }
     if (dramaId && !isRestoring) {
       const version = sessionVersion;
       const startedRevision = savedWriteRevision.current;
@@ -195,6 +209,7 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
       active = false;
       focused.current = false;
       setIsFocused(false);
+      setAnalyticsSessionId(null);
       previousPlaybackTime.current = null;
       player.pause();
     };
@@ -270,6 +285,42 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
       tracker.dispose();
     };
   }, [id, isCurrentSession, isRestoring, playback.durationMs, playback.videoUuid, player, sessionVersion, user?.uuid]);
+  useEffect(() => {
+    if (!isFocused || analyticsSessionId === null || playback.durationMs <= 0) return;
+    const queue = analyticsQueue();
+    const tracker = createPlaybackAnalyticsTracker({
+      playbackSessionId: analyticsSessionId,
+      durationMs: playback.durationMs,
+      enqueue: queue.enqueue,
+      flush: () => { void queue.flush(); },
+    });
+    const time = player.addListener('timeUpdate', ({ currentTime }) => {
+      tracker.sample(currentTime, player.playbackRate,
+        focused.current && player.playing && player.status === 'readyToPlay' && !seeking.current);
+    });
+    const playing = player.addListener('playingChange', ({ isPlaying: playingNow }) => {
+      if (!playingNow) tracker.pause();
+    });
+    const status = player.addListener('statusChange', ({ status: statusNow }) => {
+      if (statusNow === 'error') tracker.end();
+      else tracker.interrupt();
+    });
+    // 끝 카드가 뜨면 끝까지 본 것으로 보낸다.
+    const end = player.addListener('playToEnd', () => tracker.reachEnd());
+    const app = AppState.addEventListener('change', (state) => {
+      if (state === 'active') return;
+      tracker.background();
+      void queue.flush();
+    });
+    return () => {
+      time.remove();
+      playing.remove();
+      status.remove();
+      end.remove();
+      app.remove();
+      tracker.end();
+    };
+  }, [analyticsSessionId, isFocused, playback.durationMs, player]);
   useEffect(() => {
     showControls();
     return clearHideTimer;

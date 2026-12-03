@@ -12,6 +12,7 @@ export const suites = [
   { id: 'watch-history', collection: 'watch-history.postman_collection.json', contentMode: 'exclusive' },
   { id: 'point-history', collection: 'point-history.postman_collection.json', contentMode: 'exclusive' },
   { id: 'subtitles', collection: 'subtitles.postman_collection.json', contentMode: 'exclusive' },
+  { id: 'analytics', collection: 'analytics.postman_collection.json', contentMode: 'shared' },
 ];
 
 const suiteById = new Map(suites.map(suite => [suite.id, suite]));

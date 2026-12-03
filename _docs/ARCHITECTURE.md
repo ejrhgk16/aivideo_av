@@ -24,6 +24,7 @@ admin (Next.js) ── SQL ──> shared MySQL <── back (schema owner)
 | `src/features/auth/onboarding.ts` | First-use setup API call and the terms versions shown on screen. |
 | `src/features/economy/adRewards.ts`, `useAdReward.ts` | Balance and rewarded-ad API calls; the hook runs claim start → ad → completion (retrying while the server waits for AdMob SSV) and writes the new balance to `UserProvider`. Used by the points screen, the unlock dialog, and the episode end card. |
 | `src/features/economy/adRewardPlayer.ts`, `adRewardPlayer.native.ts` | `AdRewardPlayer` abstraction: Google Mobile Ads rewarded ad with SSV options in native builds, a development-only 5-second simulation on web/Expo Go, none in production web. |
+| `src/features/analytics/` | Admin-metrics collection: `installId.ts` (random install UUID, SecureStore/localStorage via `common/storage/installIdStorage*.ts`), `analyticsQueue.ts` (app-wide in-memory batch queue for `POST /analytics/events`, 12s/background/playback-end flush, retry with backoff), `playbackAnalytics.ts` (pure per-session tracker: start, 10s progress, end, watched time, furthest contiguous reach). Wired only into `screens/playbackScreen_episode.tsx`. |
 | `src/features/drama/resumePoint.ts` | Pure start/resume rule shared by the home hero, the 빼꼼 feed, and the preview player: which episode the primary button opens and its label ("1화 무료로 보기", "8화 이어보기", "9화 보기", "24화 다시 보기"). |
 | `src/screens/AuthLoginScreen.tsx`, `AuthCallbackScreen.tsx`, `AuthOnboardingScreen.tsx` | Google/Kakao/Naver login, the web provider return point (`/auth/callback`), and first-use terms/birth-date setup saved through the API. Login and callback always use the dark poster backdrop (`AuthBackdrop` in `components/authUi.tsx`); the login backdrop shows posters from the first catalog page and stays usable when that request fails. |
 | `assets/` | Static images, icons, fonts, and licenses. |
@@ -49,6 +50,8 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/identity/socialLoginService.ts`, `socialLoginController.ts` | Signed state, social account upsert (`user_social_accounts`, one account per provider), token issue via `TokenService`, native callback bounce, development mock consent page. |
 | `src/identity/onboardingService.ts`, `onboardingController.ts` | First-use setup: required terms versions (`user_terms_agreements`) and birth date on `users`. |
 | `src/playback/` | Playback access, saved videos, watch progress, and history. |
+| `src/analytics/` | Admin-metrics collection. `playbackSessionService.ts` issues `playback_sessions` rows for the episode playback API (per-IP issue limit → `null`); `analyticsEventController.ts`/`analyticsEvents.ts`/`analyticsEventService.ts` validate, clock-correct, rate-limit, and apply `POST /analytics/events` to session rows; `dailyAggregation.ts` (pure view rules) and `analyticsDailyJob.ts` build `episode_daily_stats`/`episode_daily_reach` and delete 90-day-old raw rows under a MySQL named lock; `analyticsDaily.ts` is the CLI an external scheduler runs at 00:10 KST (no in-process timer). |
+| `src/common/http/clientIp.ts` | `TRUST_PROXY` → Express `trust proxy`, and the client IP used by in-memory rate limits. |
 | `src/economy/pointService.ts`, `pointController.ts` | Balance (`GET /me/points`), point ledger history, and single episode purchase under a wallet row lock. |
 | `src/economy/adRewardService.ts`, `adRewardController.ts` | Rewarded-ad offers, claim start, client completion, and the public AdMob SSV callback. Grants (`AD_REWARD` ledger, wallet, claim `COMPLETED`) happen in one transaction under the wallet lock; `decideCompletion` is the pure rule. |
 | `src/economy/adRewardVerifier.ts` | Who may confirm an ad view (`AD_REWARD_PROVIDER`): AdMob SSV signature verification with cached Google keys, or the development-only verifier that lets client completion grant. |
@@ -74,7 +77,7 @@ Operator web app (Next.js App Router). It reads and writes the same MySQL databa
 | `src/lib/auth.ts`, `session.ts`, `password.ts` | Operator login against the hashed `users.password` and signed session cookie. |
 | `src/lib/catalog.ts` | Drama/episode catalog reads. |
 | `src/lib/upload.ts`, `uploadValidation.ts` | Validation and transactional insert of `SCHEDULED` dramas/episodes. |
-| `src/lib/metrics.ts`, `sampleMetrics.ts` | Metric math and generated sample metrics (no collection tables yet). |
+| `src/lib/metrics.ts`, `sampleMetrics.ts` | Metric math and generated sample metrics. The back analytics daily tables (`episode_daily_stats`, `episode_daily_reach`) exist since analytics phase 1 but the admin screens do not read them yet. |
 | `tests/` | Vitest unit tests. |
 
 ## Documentation and tooling
@@ -102,3 +105,4 @@ The active `front/` app owns the `/auth/login`, `/auth/callback`, and `/auth/onb
 - Frontend and backend own independent package.json/lockfiles and response types; neither imports the other's source.
 - `admin/` owns its own package.json/lockfile, imports no `front/` or `back/` source, and never creates or migrates tables.
 - `web-prototype/` is a preserved standalone reference, excluded from active app and Harness work.
+- Backend module direction for analytics: `content` imports `analytics` (`PlaybackSessionService`) to issue a session from the episode playback API; `analytics` imports only `identity` (optional JWT guard) and never imports `content` — it stores content ids, not entities. Daily aggregation runs outside the Nest app as a CLI.

@@ -248,7 +248,8 @@ describe('PublicCatalogService publication boundaries', () => {
     const episodeQuery = {
       ...repository().createQueryBuilder(),
       getRawOne: vi.fn().mockResolvedValue({ storageKey: 'episode.mp4', videoUuid: 'full-video', isSaved: 0,
-        title: 'Episode', episodeNumber: 1, durationMs: 1000, userId: null, pricePoints: 0, entitlementId: null }),
+        title: 'Episode', episodeNumber: 1, durationMs: 1000, userId: null, pricePoints: 0, entitlementId: null,
+        videoId: 11, episodeId: 7, dramaId: 3 }),
       getRawMany: vi.fn().mockResolvedValue([{ languageCode: 'ko', format: 'VTT', storageKey: 'ko.vtt' }]),
     };
     const previewQuery = {
@@ -256,19 +257,26 @@ describe('PublicCatalogService publication boundaries', () => {
       getRawOne: vi.fn().mockResolvedValue({ videoUuid: 'preview-video', storageKey: 'preview.mp4', durationMs: 30000, isSaved: 0 }),
     };
     const signer = { createSignedGetUrl: vi.fn(async (key: string) => `https://signed/${key}`) };
+    const sessions = { issue: vi.fn().mockResolvedValue('session-uuid') };
     const service = new PublicCatalogService(
       repository() as never, repository() as never, repository() as never, repository() as never,
       repository() as never, { ...repository(), createQueryBuilder: vi.fn().mockReturnValue(previewQuery) } as never,
       { ...repository(), createQueryBuilder: vi.fn().mockReturnValue(episodeQuery) } as never,
-      repository() as never, signer as never,
+      repository() as never, signer as never, sessions as never,
     );
 
-    await expect(service.getEpisodePlaybackUrl('episode')).resolves.toMatchObject({
+    await expect(service.getEpisodePlaybackUrl('episode', undefined, '203.0.113.7')).resolves.toMatchObject({
       url: 'https://signed/episode.mp4',
       subtitles: [{ languageCode: 'ko', format: 'VTT', url: 'https://signed/ko.vtt' }],
+      playbackSessionId: 'session-uuid',
     });
+    expect(sessions.issue).toHaveBeenCalledTimes(1);
+    expect(sessions.issue).toHaveBeenCalledWith(
+      { videoId: 11, episodeId: 7, dramaId: 3, userId: null, durationMs: 1000 }, '203.0.113.7', expect.any(Date));
     await expect(service.getDramaPreviewPlaybackUrl('drama', 'preview'))
       .resolves.toEqual({ url: 'https://signed/preview.mp4', videoUuid: 'preview-video', isSaved: false, durationMs: 30000 });
+    // Preview (빼꼼 쇼츠) playback is not a view and never issues an analytics session.
+    expect(sessions.issue).toHaveBeenCalledTimes(1);
     expect(signer.createSignedGetUrl.mock.calls.map(([key]) => key)).toEqual(['episode.mp4', 'ko.vtt', 'preview.mp4']);
   });
 
@@ -319,7 +327,7 @@ describe('PublicCatalogController optional identity', () => {
     controller.getDramaPreviewPlayback('drama', 'preview', request);
 
     expect(service.getDrama).toHaveBeenCalledWith('drama', undefined, 'jwt-user');
-    expect(service.getEpisodePlaybackUrl).toHaveBeenCalledWith('episode', 'jwt-user');
+    expect(service.getEpisodePlaybackUrl).toHaveBeenCalledWith('episode', 'jwt-user', 'unknown');
     expect(service.listDramas).toHaveBeenCalledWith({ page: 1 }, undefined, 'jwt-user');
     expect(service.getDramaPreviewPlaybackUrl).toHaveBeenCalledWith('drama', 'preview', 'jwt-user');
     expect(Reflect.getMetadata(GUARDS_METADATA, PublicCatalogController.prototype.getDrama))

@@ -38,7 +38,7 @@ PEEKA 디자인이 앱(`front/`, PR #4~#11), 관리자(`admin/`), 시안(`web-pr
 
 관리자 대시보드의 숫자는 지금 예시 값입니다. 세 화면이 모두 `admin/src/lib/sampleMetrics.ts`의 `statsForCampaign()`을 부릅니다. 계산식은 `admin/src/lib/metrics.ts`에 이미 있어서, 같은 모양의 데이터를 DB에서 채우면 화면은 고치지 않아도 됩니다. 앱·백엔드에는 노출이나 재생 이벤트를 모으는 코드가 아직 없습니다.
 
-계약 초안: [Analytics API](../api/06-analytics/README.md), [이벤트 수집](../api/06-analytics/events.md), [데이터 모델 제안](../api/06-analytics/data-model-proposal.md) (상태: 제안, 미구현)
+계약: [Analytics API](../api/06-analytics/README.md), [이벤트 수집](../api/06-analytics/events.md), [데이터 모델](../api/06-analytics/data-model-proposal.md) (상태: 1단계 재생 지표 구현 2026-12-03, 관리자 화면 연결·2단계 노출·3단계 운영화 남음)
 
 ### 결정된 정의 (요약)
 
@@ -62,6 +62,8 @@ PEEKA 디자인이 앱(`front/`, PR #4~#11), 관리자(`admin/`), 시안(`web-pr
 숫자는 수집을 시작한 날부터 쌓입니다. 과거 데이터는 되살릴 수 없고, 90일 증감은 수집 후 180일이 지나야 의미가 생깁니다.
 
 ### 남은 질문
+
+1~5는 2026-12-03 1단계 구현에서 정했다: 재생 API에서 발급(GET이 행을 만들고 `no-store`, 프리뷰는 발급 안 함), 길이는 재생한 영상의 `content_videos.duration_ms`, 다시 포커스되면 재생 API를 다시 불러 새 세션(30초 안이면 집계에서 합침), 한도는 제안값 그대로(세션 발급 초과는 `null`, 이벤트 초과는 429) 인스턴스 메모리 카운터, 일별 집계·삭제는 외부 cron + CLI + MySQL 잠금. 아래는 당시 질문 원문이다.
 
 1. 재생 세션 ID를 `GET /episodes/:episodeId/playback`에서 발급할지(GET이 행을 만듦), 운영 재생 경로도 이 API를 거칠지.
 2. 회차 길이 기준: `episodes.duration_ms`와 `content_videos.duration_ms` 중 하나로 통일할지.

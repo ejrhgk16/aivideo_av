@@ -1,0 +1,597 @@
+{
+  "info": {
+    "name": "Analytics API",
+    "description": "Playback session issue on the episode playback API (no-store, not for previews) and POST /analytics/events: batch/event validation, install binding, monotonic idempotent updates, end cut-off, clock correction, optional JWT, and the per-install rate limit. The runner verifies the stored session rows and removes every run-owned row.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "entitledLoginId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "entitledPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "unentitledLoginId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "unentitledPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsInstallId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsAnonymousInstallId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsUserInstallId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsOtherInstallId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsRateInstallId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsSeededSessionUuid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsClockSessionUuid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsSeededDurationMs",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsFreeEpisodeUuid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsPreviewDramaUuid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyticsPreviewVideoUuid",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Root",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('Root responds',()=>pm.expect(pm.response.code).to.be.below(500));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/"
+      }
+    },
+    {
+      "name": "Login as unentitled fixture user",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('unentitled login succeeds',()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"loginId\":\"{{unentitledLoginId}}\",\"password\":\"{{unentitledPassword}}\"}"
+        }
+      }
+    },
+    {
+      "name": "Anonymous episode playback issues a session",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('200 no-store with a v4 playbackSessionId',()=>{pm.response.to.have.status(200);pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store');const b=pm.response.json();pm.expect(Object.keys(b).sort()).to.eql(['durationMs','episodeNumber','isSaved','playbackSessionId','subtitles','title','url','videoUuid']);pm.expect(b.playbackSessionId).to.match(uuid4);pm.collectionVariables.set('anonymousSessionId',b.playbackSessionId);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/episodes/{{analyticsFreeEpisodeUuid}}/playback"
+      }
+    },
+    {
+      "name": "Login as entitled fixture user",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('login succeeds',()=>{pm.response.to.have.status(200);pm.collectionVariables.set('accessToken',pm.response.json().accessToken);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"loginId\":\"{{entitledLoginId}}\",\"password\":\"{{entitledPassword}}\"}"
+        }
+      }
+    },
+    {
+      "name": "Logged-in episode playback issues a new session",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('each playback call issues a different session',()=>{pm.response.to.have.status(200);const b=pm.response.json();pm.expect(b.playbackSessionId).to.match(uuid4);pm.expect(b.playbackSessionId).to.not.equal(pm.collectionVariables.get('anonymousSessionId'));pm.collectionVariables.set('userSessionId',b.playbackSessionId);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/episodes/{{analyticsFreeEpisodeUuid}}/playback"
+      }
+    },
+    {
+      "name": "Preview playback does not issue a session",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('preview response has no playbackSessionId',()=>{pm.response.to.have.status(200);pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['durationMs','isSaved','url','videoUuid']);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/dramas/{{analyticsPreviewDramaUuid}}/previews/{{analyticsPreviewVideoUuid}}/playback"
+      }
+    },
+    {
+      "name": "Anonymous session accepts playback_start",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const guid=()=>pm.variables.replaceIn('{{$guid}}');const iso=ms=>new Date(ms).toISOString();const MIN=60000;const setBatch=(installId,events,sentAt)=>{const body={installId,sentAt:sentAt||iso(Date.now()),events};pm.variables.set('batchBody',JSON.stringify(body));return body;};setBatch(pm.variables.get('analyticsAnonymousInstallId'),[{eventId:guid(),type:'playback_start',occurredAt:iso(Date.now()),playbackSessionId:pm.collectionVariables.get('anonymousSessionId')}]);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('204 without body',()=>{pm.response.to.have.status(204);pm.expect(pm.response.text()).to.equal('');});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/analytics/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}"
+        }
+      }
+    },
+    {
+      "name": "Logged-in session accepts playback_start with a valid Access JWT",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const guid=()=>pm.variables.replaceIn('{{$guid}}');const iso=ms=>new Date(ms).toISOString();const MIN=60000;const setBatch=(installId,events,sentAt)=>{const body={installId,sentAt:sentAt||iso(Date.now()),events};pm.variables.set('batchBody',JSON.stringify(body));return body;};setBatch(pm.variables.get('analyticsUserInstallId'),[{eventId:guid(),type:'playback_start',occurredAt:iso(Date.now()),playbackSessionId:pm.collectionVariables.get('userSessionId')}]);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('204',()=>pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/analytics/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}"
+        }
+      }
+    },
+    {
+      "name": "Seeded session stores start, progress, and end-card events; invalid ones are dropped",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const guid=()=>pm.variables.replaceIn('{{$guid}}');const iso=ms=>new Date(ms).toISOString();const MIN=60000;const setBatch=(installId,events,sentAt)=>{const body={installId,sentAt:sentAt||iso(Date.now()),events};pm.variables.set('batchBody',JSON.stringify(body));return body;};const now=Date.now();const s=pm.variables.get('analyticsSeededSessionUuid');const d=Number(pm.variables.get('analyticsSeededDurationMs'));const body=setBatch(pm.variables.get('analyticsInstallId'),[{eventId:guid(),type:'playback_start',occurredAt:iso(now-9*MIN),playbackSessionId:s},{eventId:guid(),type:'playback_progress',occurredAt:iso(now-9*MIN+10000),playbackSessionId:s,watchedMs:10000,maxReachedMs:10000},{eventId:guid(),type:'playback_end',occurredAt:iso(now-8*MIN),playbackSessionId:s,watchedMs:20000,maxReachedMs:d},{eventId:guid(),type:'playback_seek',occurredAt:iso(now-8*MIN),playbackSessionId:s,watchedMs:59000,maxReachedMs:1},{eventId:'not-a-uuid',type:'playback_progress',occurredAt:iso(now-8*MIN),playbackSessionId:s,watchedMs:59000,maxReachedMs:1},{eventId:guid(),type:'playback_progress',occurredAt:iso(now-49*60*MIN),playbackSessionId:s,watchedMs:59000,maxReachedMs:1},{eventId:guid(),type:'feed_impression',occurredAt:iso(now-8*MIN),dramaUuid:pm.variables.get('analyticsPreviewDramaUuid'),feedPosition:1}]);pm.collectionVariables.set('seededEvents',JSON.stringify(body.events));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('mixed batch still answers 204',()=>pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/analytics/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}"
+        }
+      }
+    },
+    {
+      "name": "Replaying the same events with a new sentAt changes nothing",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const guid=()=>pm.variables.replaceIn('{{$guid}}');const iso=ms=>new Date(ms).toISOString();const MIN=60000;const setBatch=(installId,events,sentAt)=>{const body={installId,sentAt:sentAt||iso(Date.now()),events};pm.variables.set('batchBody',JSON.stringify(body));return body;};setBatch(pm.variables.get('analyticsInstallId'),JSON.parse(pm.collectionVariables.get('seededEvents')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('204',()=>pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/analytics/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}"
+        }
+      }
+    },
+    {
+      "name": "Another install cannot write a bound session",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const guid=()=>pm.variables.replaceIn('{{$guid}}');const iso=ms=>new Date(ms).toISOString();const MIN=60000;const setBatch=(installId,events,sentAt)=>{const body={installId,sentAt:sentAt||iso(Date.now()),events};pm.variables.set('batchBody',JSON.stringify(body));return body;};setBatch(pm.variables.get('analyticsOtherInstallId'),[{eventId:guid(),type:'playback_progress',occurredAt:iso(Date.now()-8.5*MIN),playbackSessionId:pm.variables.get('analyticsSeededSessionUuid'),watchedMs:50000,maxReachedMs:50000},{eventId:guid(),type:'playback_start',occurredAt:iso(Date.now()),playbackSessionId:guid()}]);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('204 and silently dropped',()=>pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/analytics/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}"
+        }
+      }
+    },
+    {
+      "name": "Events after the end are dropped and older values never lower the counters",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const guid=()=>pm.variables.replaceIn('{{$guid}}');const iso=ms=>new Date(ms).toISOString();const MIN=60000;const setBatch=(installId,events,sentAt)=>{const body={installId,sentAt:sentAt||iso(Date.now()),events};pm.variables.set('batchBody',JSON.stringify(body));return body;};const s=pm.variables.get('analyticsSeededSessionUuid');setBatch(pm.variables.get('analyticsInstallId'),[{eventId:guid(),type:'playback_progress',occurredAt:iso(Date.now()),playbackSessionId:s,watchedMs:40000,maxReachedMs:40000},{eventId:guid(),type:'playback_progress',occurredAt:iso(Date.now()-9*MIN+5000),playbackSessionId:s,watchedMs:15000,maxReachedMs:5000}]);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('204',()=>pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/analytics/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}"
+        }
+      }
+    },
+    {
+      "name": "Device clock skew is corrected with sentAt",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const guid=()=>pm.variables.replaceIn('{{$guid}}');const iso=ms=>new Date(ms).toISOString();const MIN=60000;const setBatch=(installId,events,sentAt)=>{const body={installId,sentAt:sentAt||iso(Date.now()),events};pm.variables.set('batchBody',JSON.stringify(body));return body;};const skew=60*MIN;setBatch(pm.variables.get('analyticsInstallId'),[{eventId:guid(),type:'playback_start',occurredAt:iso(Date.now()-5*MIN+skew),playbackSessionId:pm.variables.get('analyticsClockSessionUuid')}],iso(Date.now()+skew));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('204',()=>pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/analytics/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}"
+        }
+      }
+    },
+    {
+      "name": "Malformed batches are 400 and store nothing",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;const send=(body,cb)=>pm.sendRequest({url:pm.variables.get('baseUrl')+'/analytics/events',method:'POST',header:{'Content-Type':'application/json'},body:{mode:'raw',raw:JSON.stringify(body)}},cb);const install=pm.variables.get('analyticsOtherInstallId');const ev={eventId:'5a7c2e14-93d1-4b6f-a0e8-7f2c4d9b1e35',type:'playback_start',occurredAt:new Date().toISOString(),playbackSessionId:'9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a'};pm.test('bad installId is 400',()=>{pm.response.to.have.status(400);err(pm.response.json(),'HTTP_BAD_REQUEST',400);pm.expect(pm.response.json().errorName).to.equal('BAD_REQUEST');});send({installId:install,sentAt:new Date().toISOString(),events:Array.from({length:51},()=>ev)},(e,r)=>pm.test('51 events is 400',()=>{pm.expect(e).to.equal(null);pm.expect(r.code).to.equal(400);err(r.json(),'HTTP_BAD_REQUEST',400);}));send({installId:install,sentAt:'2026-11-25T12:00:10+09:00',events:[ev]},(e,r)=>pm.test('sentAt with an offset is 400',()=>{pm.expect(r.code).to.equal(400);}));send([ev],(e,r)=>pm.test('array body is 400',()=>{pm.expect(r.code).to.equal(400);}));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/analytics/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"installId\":\"device-123\",\"sentAt\":\"2026-11-25T03:00:10.000Z\",\"events\":[]}"
+        }
+      }
+    },
+    {
+      "name": "Invalid Authorization is 401, not anonymous",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const guid=()=>pm.variables.replaceIn('{{$guid}}');const iso=ms=>new Date(ms).toISOString();const MIN=60000;const setBatch=(installId,events,sentAt)=>{const body={installId,sentAt:sentAt||iso(Date.now()),events};pm.variables.set('batchBody',JSON.stringify(body));return body;};setBatch(pm.variables.get('analyticsOtherInstallId'),[{eventId:guid(),type:'playback_start',occurredAt:iso(Date.now()),playbackSessionId:guid()}]);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('401 AUTH_INVALID_TOKEN',()=>{pm.response.to.have.status(401);err(pm.response.json(),'AUTH_INVALID_TOKEN',401);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer not-a-jwt"
+          }
+        ],
+        "url": "{{baseUrl}}/analytics/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}"
+        }
+      }
+    },
+    {
+      "name": "The 31st request from one install within a minute is 429",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const guid=()=>pm.variables.replaceIn('{{$guid}}');const iso=ms=>new Date(ms).toISOString();const MIN=60000;const setBatch=(installId,events,sentAt)=>{const body={installId,sentAt:sentAt||iso(Date.now()),events};pm.variables.set('batchBody',JSON.stringify(body));return body;};const install=pm.variables.get('analyticsRateInstallId');const batch=()=>({installId:install,sentAt:iso(Date.now()),events:[{eventId:guid(),type:'playback_start',occurredAt:iso(Date.now()),playbackSessionId:guid()}]});setBatch(install,batch().events);let ok=0;const next=i=>{if(i>=30){pm.variables.set('rateAccepted',String(ok));return;}pm.sendRequest({url:pm.variables.get('baseUrl')+'/analytics/events',method:'POST',header:{'Content-Type':'application/json'},body:{mode:'raw',raw:JSON.stringify(batch())}},(e,r)=>{if(!e&&r.code===204)ok+=1;next(i+1);});};next(0);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','path','statusCode','timestamp']);pm.expect(b).to.include({errorCode:code,statusCode:status});};const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;pm.test('first 30 requests were accepted',()=>pm.expect(pm.variables.get('rateAccepted')).to.equal('30'));pm.test('31st is 429 with Retry-After',()=>{pm.response.to.have.status(429);pm.expect(Number(pm.response.headers.get('Retry-After'))).to.be.above(0);err(pm.response.json(),'HTTP_TOO_MANY_REQUESTS',429);pm.expect(pm.response.json().errorName).to.equal('TOO_MANY_REQUESTS');});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/analytics/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}"
+        }
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@ export * from '../../content/entities/index.js';
 export * from '../../programming/entities/index.js';
 export * from '../../playback/entities/index.js';
 export * from '../../economy/entities/index.js';
+export * from '../../analytics/entities/index.js';
 
 import {
   AuthSession,
@@ -40,6 +41,11 @@ import {
   PointTransaction,
   Wallet,
 } from '../../economy/entities/index.js';
+import {
+  EpisodeDailyReach,
+  EpisodeDailyStat,
+  PlaybackSession,
+} from '../../analytics/entities/index.js';
 
 export const aiDramaEntities = [
   User,
@@ -68,4 +74,7 @@ export const aiDramaEntities = [
   PointPurchaseOrder,
   PointTransaction,
   Wallet,
+  PlaybackSession,
+  EpisodeDailyStat,
+  EpisodeDailyReach,
 ];

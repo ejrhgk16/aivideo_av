@@ -61,6 +61,7 @@ npm --prefix front run start -- --port 8081
 - 첫 이용 설정의 입력·동의·저장 중·보호자 요청 대기 상태는 `AuthOnboardingScreen`이 로컬로 소유한다. 생년월일 단계의 "다음"에서 `POST /me/onboarding`으로 저장하며 `UserProvider` 세션은 바꾸지 않는다. 보호자 동의 요청은 서버로 보내지 않는다.
 - 저장 여부·현재 영상의 진행률 tracker·저장/시청 목록은 해당 화면에서 관리한다. 보관함의 저장 취소 알림과 되돌리기 대상은 `LibraryScreen` 로컬 상태이며 탭·계정·세션이 바뀌거나 화면을 벗어나면 버린다. feature의 API 호출은 `common/http/api.ts`를 통해 `features/user/sessionClient.ts`를 사용한다.
 - 포인트 잔액은 `UserProvider`가 소유한다. 로그인·refresh·구매 응답 외에 포인트 화면 진입 시 `GET /me/points`로, 광고 보상 완료 시 완료 응답의 `availablePoints`로 갱신한다. 광고 보상 목록·남은 횟수·진행 단계(준비·시청·확인)와 개발용 광고 화면의 남은 초는 `useAdReward`를 쓰는 화면(포인트 화면, 잠금 창, 회차 끝 카드)의 로컬 상태이며 계정·세션이 바뀌면 진행 중인 흐름을 버린다. 결제 충전은 "준비 중"으로만 표시하며 상태가 없다.
+- 관리자 지표용 설치 ID(무작위 UUID v4)는 `features/analytics/installId.ts`가 소유하며 키 `analytics.installId`로 네이티브 SecureStore, 웹 localStorage(`common/storage/installIdStorage*.ts`)에 둔다. 로그인·로그아웃과 무관하고, 저장에 실패하면 이번 실행 동안만 쓴다. 분석 이벤트 전송 큐는 앱 전체에 하나(`analyticsQueue()`)이며 메모리에만 있어 앱이 종료되면 보내지 못한 이벤트는 사라진다(기기 저장은 3단계). 재생 세션 ID와 시청 시간·도달 위치 tracker는 본편 재생 화면 로컬 상태다. 계약은 [분석 이벤트 수집](../_docs/api/06-analytics/events.md)을 따른다.
 - Access는 메모리, 네이티브 Refresh는 SecureStore, 웹 Refresh는 서버의 HttpOnly 쿠키에 둔다. 인증·복원·만료는 [인증 계약](../_docs/api/00-overview/authentication.md)·[오류 정의](../_docs/api/00-overview/error-code.md), 재생은 [재생 계약](../_docs/api/04-playback/README.md)을 따른다.
 
 ## 검증

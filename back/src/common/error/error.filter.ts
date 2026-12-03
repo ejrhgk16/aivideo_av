@@ -13,6 +13,7 @@ const httpErrorCodes: Partial<Record<number, ErrorCodeEnum>> = {
   [HttpStatus.PAYLOAD_TOO_LARGE]: ErrorCodeEnum.HttpPayloadTooLarge,
   [HttpStatus.UNSUPPORTED_MEDIA_TYPE]: ErrorCodeEnum.HttpUnsupportedMediaType,
   [HttpStatus.UNPROCESSABLE_ENTITY]: ErrorCodeEnum.HttpUnprocessableEntity,
+  [HttpStatus.TOO_MANY_REQUESTS]: ErrorCodeEnum.HttpTooManyRequests,
   [HttpStatus.SERVICE_UNAVAILABLE]: ErrorCodeEnum.HttpServiceUnavailable,
 };
 

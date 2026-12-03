@@ -1,8 +1,8 @@
-# 분석 데이터 모델 제안 (검토용 사본)
+# 분석 데이터 모델
 
-> 이 파일은 리뷰어가 git에서 볼 수 있게 둔 검토용 사본이다. 데이터 모델의 기준 문서는 `_docs/AI_DRAMA_data_model/`이며, 팀은 이 폴더를 git 밖에서 관리한다(`.gitignore`). 아래 내용은 기준 문서의 로컬 사본에 같은 형식으로 반영해 두었다. 두 문서가 다르면 기준 문서를 따른다.
+> 데이터 모델의 기준 문서는 `_docs/AI_DRAMA_data_model/`이지만 팀은 이 폴더를 git 밖에서 관리한다(`.gitignore`). 그래서 analytics 테이블은 이 문서를 저장소 안의 스키마 기록으로 둔다. 기준 문서의 로컬 사본에는 아래 [기존 문서 문구 변경](#기존-문서-문구-변경)을 같은 형식으로 반영한다.
 >
-> 상태: 제안. 아직 구현되지 않았다. 테이블은 back의 TypeORM 마이그레이션으로만 만들고, 관리자 사이트는 일별 집계를 읽기만 한다.
+> 상태: 1단계 구현. `playback_sessions`, `episode_daily_stats`, `episode_daily_reach`는 마이그레이션 `AddPlaybackAnalytics20261204000000`(`back/src/common/database/migrations/20261204000000AddPlaybackAnalytics.ts`)으로 만든다. `feed_impressions`, `drama_daily_stats`는 2단계(빼꼼 노출)에서 만든다. 관리자 사이트는 일별 집계를 읽기만 한다.
 
 ## 근거
 
@@ -29,11 +29,11 @@
 
 | 테이블 | 설명 |
 | --- | --- |
-| [feed_impressions](#feed_impressions) | 빼꼼 노출 원본. 90일 보관 |
+| [feed_impressions](#feed_impressions) | 빼꼼 노출 원본. 90일 보관. 2단계 |
 | [playback_sessions](#playback_sessions) | 본편 재생 세션당 1행의 누적값. 90일 보관 |
 | [episode_daily_stats](#episode_daily_stats) | 회차·KST 날짜별 조회·참여 조회·완주·시청 시간 |
 | [episode_daily_reach](#episode_daily_reach) | 회차·KST 날짜·5% 구간별 도달 조회 수 |
-| [drama_daily_stats](#drama_daily_stats) | 작품·KST 날짜별 빼꼼 노출과 24시간 전환 |
+| [drama_daily_stats](#drama_daily_stats) | 작품·KST 날짜별 빼꼼 노출과 24시간 전환. 2단계 |
 
 ### 관계
 
@@ -71,6 +71,8 @@ started_at이 있는 세션이 조회 후보다. started_at은 playback_start나
 
 ### 노출 판정
 
+2단계에서 구현한다.
+
 - 같은 install_id·drama_id에서 마지막으로 센 노출 뒤 30분 이상 지난 첫 노출을 센다(고정 창, 추천). 첫 노출은 센다. 예를 들어 같은 카드를 0분부터 110분까지 10분마다 다시 보면 0·30·60·90분의 4회를 센다.
 - 직전 노출이 앞 날짜에 있어도 이어서 따진다. 원본 노출 사이가 30분 이상 벌어진 곳에서는 앞 기록과 상관없이 새로 세므로, 다시 계산할 때는 날짜 시작 전의 그런 곳부터 따라가면 처음부터 따라간 결과와 같다.
 - 센 노출의 occurred_at 뒤 24시간 안(`occurred_at < started_at <= occurred_at + 24시간`)에 같은 install_id로 같은 작품의 조회가 시작됐으면 전환된 노출이다. 조회는 위 조회 판정을 거친 것만 쓴다.
@@ -78,23 +80,31 @@ started_at이 있는 세션이 조회 후보다. started_at은 playback_start나
 
 ### 일별 집계 작업
 
-- 매일 00:10 KST에 KST 날짜 D-1, D-2, D-3을 다시 계산한다. D-4 이전 날짜는 고정하고 다시 고치지 않는다.
-- 날짜 하나를 계산할 때 세 집계 테이블에서 그 날짜의 행을 지우고 다시 넣는 일을 한 트랜잭션으로 한다. 같은 날짜를 여러 번 계산해도 결과가 같다.
-- 백엔드는 상주하지 않는 서버리스 인스턴스로 실행되므로 서버 프로세스 안의 타이머(`@nestjs/schedule` 등)를 쓰지 않는다. 외부 스케줄러가 back 빌드 결과의 node CLI를 매일 실행한다(기존 `db:seed`와 같은 방식). 원본 삭제 작업도 같다.
-- 여러 실행이 겹치지 않도록 DB에 잠금을 건다.
+- 외부 스케줄러가 매일 00:10 KST에 back 빌드 결과의 node CLI를 실행한다. 백엔드는 상주하지 않는 서버리스 인스턴스로 실행될 수 있으므로 서버 프로세스 안의 타이머(`@nestjs/schedule` 등)를 쓰지 않는다. 실행 방법은 [백엔드 README](../../../back/README.md#분석-일별-집계)를 본다.
+
+```powershell
+npm --prefix back run analytics:daily                         # D-1, D-2, D-3 다시 계산 + 90일 지난 원본 삭제
+npm --prefix back run analytics:daily -- --date 2026-12-01   # 그 날짜만 다시 계산(삭제 안 함)
+```
+
+- 기본 실행은 KST 날짜 D-1, D-2, D-3을 다시 계산한다. D-4 이전 날짜는 고정하고 다시 고치지 않는다. `--date`는 지정한 날짜만 다시 계산하는 수동 보정용이며 원본 삭제를 하지 않는다.
+- 날짜 하나를 계산할 때 그 날짜 앞뒤 24시간의 시작된 세션까지 읽어 조회를 만든 뒤, 첫 세션이 그 날짜에 시작한 조회만 센다. 자정을 넘긴 30초 병합과 동시 재생 판정이 어느 날짜를 계산하든 같게 나온다. 24시간보다 길게 이어지는 병합 사슬은 앞부분이 창 밖으로 빠질 수 있다.
+- 날짜 하나의 두 집계 테이블(`episode_daily_stats`, `episode_daily_reach`) 행을 지우고 다시 넣는 일을 한 트랜잭션으로 한다. 같은 날짜를 여러 번 계산해도 값이 같다(`created_at`·`updated_at`만 실행 시각으로 바뀐다).
+- 여러 실행이 겹치지 않도록 MySQL 이름 잠금 `GET_LOCK('aivideo.analytics_daily', 0)`을 실행 내내 한 연결로 잡는다. 이미 다른 실행이 잡고 있으면 아무것도 바꾸지 않고 종료 코드 2로 끝난다. 실패는 1, 성공은 0이다.
 - 수집 API는 48시간이 지난 이벤트를 받지 않는다. 날짜 D는 D+3 00:10 계산 뒤 고정되므로 늦게 온 이벤트도 대부분 반영된다. 다만 자정을 넘긴 재생의 뒤쪽 이벤트나, D의 노출에 대한 다음 날 전환 재생이 48시간 가까이 늦게 오면 빠질 수 있다.
 - 오늘 날짜는 다음 날 집계 전까지 집계 테이블에 없다. 관리자 사이트의 기간은 [관리자 사이트 읽기](#관리자-사이트-읽기)를 따른다.
 
 ### 관리자 사이트 읽기
 
+- 관리자 화면을 일별 집계에 연결하는 일은 이 작업(1단계 수집) 범위 밖이다. 아래는 연결할 때의 기준이다.
 - 대시보드 기간은 어제(KST)까지다. 최근 N일은 [어제 − N + 1, 어제], 증감을 비교하는 이전 기간은 그 앞의 같은 길이다. 오늘을 넣으면 현재 기간만 하루가 비어 증감이 늘 낮게 나온다(7일이면 약 −14%). 화면에 '어제까지'를 표시한다. 최근 3일 값은 늦게 온 이벤트로 조금 바뀔 수 있다.
 - 평균 시청 비율은 Σwatch_ms ÷ Σduration_ms_sum(episode_daily_stats), 조회율은 Σconversions ÷ Σimpressions(drama_daily_stats)다.
 - 지금 관리자 코드는 기간 끝이 오늘이고 평균 시청 비율의 분모가 조회수 × episodes.duration_ms다. 예시 숫자를 실데이터로 바꾸는 작업에서 이 기준으로 함께 고친다.
 
 ### 원본 삭제 작업
 
-- 매일 집계 작업 뒤 feed_impressions는 occurred_at, playback_sessions는 created_at이 90일보다 오래된 행을 지운다. 잠금 시간을 줄이도록 나눠 지운다.
-- 탈퇴한 사용자는 그 user_id가 들어간 원본 행과, 그 행들에 나온 install_id의 user_id가 NULL인 원본 행을 지운다. 같은 기기를 함께 쓴 다른 사람의 비로그인 기록도 지워질 수 있지만 다른 로그인 사용자의 행은 지우지 않는다. 탈퇴 처리 흐름은 아직 없으므로 탈퇴를 구현하는 작업에서 함께 붙인다.
+- 매일 집계 작업 뒤(기본 실행만) playback_sessions는 created_at이 실행 시각 − 90일보다 오래된 행을 1000행씩 나눠 지운다. feed_impressions의 occurred_at 기준 삭제는 2단계에서 같은 작업에 붙인다.
+- 탈퇴한 사용자는 그 user_id가 들어간 원본 행과, 그 행들에 나온 install_id의 user_id가 NULL인 원본 행을 지운다. 같은 기기를 함께 쓴 다른 사람의 비로그인 기록도 지워질 수 있지만 다른 로그인 사용자의 행은 지우지 않는다. 탈퇴 처리 흐름은 아직 없으므로 탈퇴를 구현하는 작업에서 함께 붙인다(`TODO(account withdrawal)`).
 - 설치 ID 기준 삭제 요청은 그 install_id의 원본 행을 지운다.
 - 집계는 원본이 지워지기 전에 고정된다. 90일이 지난 날짜는 원본으로 다시 계산할 수 없으므로 정의를 바꿔도 그 이전 집계에는 반영되지 않는다.
 
@@ -106,6 +116,8 @@ started_at이 있는 세션이 조회 후보다. started_at은 playback_start나
 ## 테이블 정의
 
 ### feed_impressions
+
+> 2단계에서 만든다. 1단계 DB에는 없다.
 
 #### 목적
 
@@ -174,7 +186,7 @@ started_at이 있는 세션이 조회 후보다. started_at은 playback_start나
 #### 규칙
 
 - 재생 API가 URL을 발급할 때 install_id와 네 시각 열(started_at, last_played_at, last_event_at, ended_at)은 NULL, 누적값은 0으로 만든다.
-- 재생 이벤트는 세션 행에 대한 UPDATE 한 문으로 반영한다. install_id가 NULL이거나 같은 값인 행만 갱신하고 NULL이면 이 묶음의 값으로 정한다. 갱신된 행이 없으면 그 이벤트를 버린다. 읽은 값을 고쳐 다시 쓰지 않으므로 동시에 들어온 묶음이 경합해도 설치 ID는 하나로 정해진다.
+- 재생 이벤트는 세션 행에 대한 UPDATE 한 문으로 반영한다. MySQL은 SET을 왼쪽부터 계산하므로 last_played_at을 watched_ms보다 먼저 쓴다(코드의 raw SQL 주석). watched_ms는 받은 값을 발급 뒤 경과 시간 × 2(최대 배속)로 자른 뒤 비교한다. install_id가 NULL이거나 같은 값인 행만 갱신하고 NULL이면 이 묶음의 값으로 정한다. 갱신된 행이 없으면 그 이벤트를 버린다. 읽은 값을 고쳐 다시 쓰지 않으므로 동시에 들어온 묶음이 경합해도 설치 ID는 하나로 정해진다.
 - 값은 한 방향으로만 바꾼다. started_at·ended_at은 더 이른 값, last_event_at·watched_ms·max_reached_ms는 더 큰 값을 남긴다. last_played_at은 watched_ms가 커질 때 그 이벤트 시각으로 바꾸고, 0이 아닌 같은 watched_ms가 더 이른 시각으로 오면 이른 시각으로 바꾼다.
 - ended_at보다 늦은 이벤트는 반영하지 않는다. 앱은 종료한 세션에 이벤트를 보내지 않고, 다시 재생할 때 새 세션을 받는다. 이 규칙을 빼면 재전송이나 순서 뒤바뀜에도 결과가 같다.
 - 조회 여부, 참여 조회, 완주는 저장하지 않고 일별 집계에서 계산한다.
@@ -245,6 +257,8 @@ started_at이 있는 세션이 조회 후보다. started_at은 playback_start나
 - 최근 3일은 매일 다시 계산하고 그 이전은 고정한다.
 
 ### drama_daily_stats
+
+> 2단계에서 만든다. 1단계 DB에는 없다.
 
 #### 목적
 
