@@ -1,16 +1,18 @@
 {
   "expo": {
-    "name": "front",
-    "slug": "front",
+    "name": "PEEKA",
+    "slug": "peeka",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "aivideo-av",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.peeka.app"
     },
     "android": {
+      "package": "com.peeka.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
