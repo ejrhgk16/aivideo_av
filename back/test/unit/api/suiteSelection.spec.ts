@@ -6,9 +6,9 @@ import { parseSuiteArguments, selectSuites, suites } from '../../api/suites.mjs'
 const collectionDirectory = fileURLToPath(new URL('../../api/', import.meta.url));
 
 describe('API suite selection', () => {
-  it('registers all twelve suites in the default order', () => {
+  it('registers all thirteen suites in the default order', () => {
     expect(selectSuites([]).map(suite => suite.id)).toEqual([
-      'http', 'identity', 'content', 'drama-pagination', 'programming', 'playback', 'economy', 'watch-progress', 'saved-videos', 'watch-history', 'point-history', 'subtitles',
+      'http', 'identity', 'content', 'drama-pagination', 'programming', 'playback', 'economy', 'ad-rewards', 'watch-progress', 'saved-videos', 'watch-history', 'point-history', 'subtitles',
     ]);
   });
 

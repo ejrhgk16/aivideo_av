@@ -1,32 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { FlatList, Modal, Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
-import { AppText, Button, EmptyState, Icon, isKeyboardPress, KEYBOARD_PRESS_GUARD_MS, LoadingState, Page, Peeka } from '@/components/ui';
+import { FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { AppText, Button, EmptyState, Icon, LoadingState, Page, Peeka } from '@/components/ui';
 import { createThemedStyles, useColors } from '@/common/theme/theme';
 import { radius, spacing, textSizes } from '@/common/theme/tokens';
 import { getErrorMessage } from '@/common/http/errorMessages';
 import { getPointHistory, type PointHistoryItem, type PointTransactionType } from '@/features/economy/pointHistory';
+import { getPointBalance } from '@/features/economy/adRewards';
+import { adRewardBusyLabel, useAdReward } from '@/features/economy/useAdReward';
 import { useUser } from '@/features/user/UserProvider';
 
 type PointsTab = 'charge' | 'history';
-type PendingDemo = { id: number; kind: 'ad' | 'pack'; amount: number; price?: string };
-type DemoState = {
-  owner: string;
-  balance: number;
-  items: PointHistoryItem[];
-  adCount: number;
-  pending: PendingDemo | null;
-};
-
-const AD_REWARD_POINTS = 10;
-const AD_DAILY_LIMIT = 5;
-const AD_SECONDS = 5;
-
-const packs = [
-  { points: 100, price: '₩1,100' },
-  { points: 300, price: '₩3,300' },
-  { points: 600, price: '₩6,600' },
-];
 
 type HistoryState = {
   owner: string;
@@ -81,13 +65,12 @@ export function PointsScreen() {
   const colors = useColors();
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
-  const { points, user, isRestoring, sessionVersion, isCurrentSession } = useUser();
+  const { points, user, isRestoring, sessionVersion, isCurrentSession, setPoints } = useUser();
   const [selectedTab, setSelectedTab] = useState<PointsTab | null>(null);
   useEffect(() => setSelectedTab(null), [params.tab]);
   const tab = selectedTab ?? (params.tab === 'history' ? 'history' : 'charge');
   const active = tab === 'history';
   const owner = user?.uuid ?? null;
-  const ownerKey = `${owner ?? 'anonymous'}:${sessionVersion}`;
 
   const [history, setHistory] = useState<HistoryState | null>(null);
   const generation = useRef(0);
@@ -95,15 +78,8 @@ export function PointsScreen() {
   const current = useRef({ owner, version: sessionVersion, active, isRestoring, isCurrentSession });
   current.current = { owner, version: sessionVersion, active, isRestoring, isCurrentSession };
 
-  const [demo, setDemo] = useState<DemoState | null>(null);
-  const demoOwner = useRef(ownerKey);
-  demoOwner.current = ownerKey;
-  const focused = useRef(false);
-  const nextDemoId = useRef(0);
-  const pendingId = useRef<number | null>(null);
-  const currentDemo = demo?.owner === ownerKey ? demo : null;
-  const [adSeconds, setAdSeconds] = useState(0);
-  const openedAt = useRef(0);
+  const [focused, setFocused] = useState(false);
+  const ad = useAdReward(focused && tab === 'charge');
 
   const loadPage = useCallback(async (
     page: number,
@@ -167,15 +143,19 @@ export function PointsScreen() {
     return () => { generation.current += 1; inFlight.current = false; };
   }, [active, user?.uuid, isRestoring, sessionVersion, loadPage]));
 
-  // Keep the demo alive across charge/history tab changes, but discard it on route blur or owner change.
+  // The balance can change elsewhere (purchases, SSV rewards granted after the ad closed); refresh it on focus.
   useFocusEffect(useCallback(() => {
-    focused.current = true;
-    return () => {
-      focused.current = false;
-      pendingId.current = null;
-      setDemo(null);
-    };
-  }, [ownerKey]));
+    setFocused(true);
+    let current = true;
+    if (user?.uuid && !isRestoring) {
+      const version = sessionVersion;
+      getPointBalance().then(
+        (result) => { if (current && isCurrentSession(version)) setPoints(result.availablePoints); },
+        () => undefined,
+      );
+    }
+    return () => { current = false; setFocused(false); };
+  }, [user?.uuid, isRestoring, sessionVersion, isCurrentSession, setPoints]));
 
   const visibleHistory = active && user?.uuid && history?.owner === user.uuid && history.version === sessionVersion
     ? history : null;
@@ -187,55 +167,6 @@ export function PointsScreen() {
   const loadNextPage = () => {
     if (!user?.uuid || visibleHistory?.status !== 'loaded' || !visibleHistory.hasNext || visibleHistory.nextLoading) return;
     void loadPage(visibleHistory.page + 1, false, generation.current, sessionVersion, user.uuid);
-  };
-
-  const openDemo = (kind: PendingDemo['kind'], amount: number, price?: string) => {
-    if (!focused.current || isRestoring || (kind === 'ad' && (currentDemo?.adCount ?? 0) >= AD_DAILY_LIMIT)) return;
-    const id = ++nextDemoId.current;
-    pendingId.current = id;
-    openedAt.current = Date.now();
-    setAdSeconds(0);
-    const pending = { id, kind, amount, price };
-    setDemo((previous) => {
-      const base = previous?.owner === ownerKey
-        ? previous
-        : { owner: ownerKey, balance: points ?? 0, items: [], adCount: 0, pending: null };
-      return { ...base, pending };
-    });
-  };
-
-  const closeDemo = (id?: number) => {
-    if (id !== undefined && pendingId.current !== id) return;
-    pendingId.current = null;
-    setDemo((previous) => previous?.owner === ownerKey ? { ...previous, pending: null } : previous);
-  };
-
-  const confirmDemo = (id: number) => {
-    if (!focused.current || demoOwner.current !== ownerKey || pendingId.current !== id || isRestoring) return;
-    if (currentDemo?.pending?.kind === 'ad' && adSeconds < AD_SECONDS) return;
-    pendingId.current = null;
-    const createdAt = new Date().toISOString();
-    setDemo((previous) => {
-      if (previous?.owner !== ownerKey || previous.pending?.id !== id) return previous;
-      const pending = previous.pending;
-      if (pending.kind === 'ad' && previous.adCount >= AD_DAILY_LIMIT) return { ...previous, pending: null };
-      const balanceAfter = previous.balance + pending.amount;
-      const item: PointHistoryItem = {
-        uuid: `demo-${id}`,
-        transactionType: pending.kind === 'ad' ? 'AD_REWARD' : 'PURCHASE',
-        amount: pending.amount,
-        balanceAfter,
-        createdAt,
-        episode: null,
-      };
-      return {
-        ...previous,
-        balance: balanceAfter,
-        items: [item, ...previous.items],
-        adCount: previous.adCount + (pending.kind === 'ad' ? 1 : 0),
-        pending: null,
-      };
-    });
   };
 
   const renderHistoryItem = useCallback(({ item }: { item: PointHistoryItem }) => (
@@ -270,38 +201,35 @@ export function PointsScreen() {
           : <EmptyState title="포인트 이용 내역이 없어요" description="포인트가 추가되거나 사용되면 이곳에 표시돼요." />;
 
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/account');
-  const balanceValue = currentDemo ? currentDemo.balance : points;
-  const amount = balanceValue === null ? '—' : balanceValue.toLocaleString('ko-KR');
-  const pointsDescription = currentDemo ? '이 포인트는 화면을 나가면 초기화돼요'
-    : points === null ? '로그인 후 포인트를 확인할 수 있어요' : null;
-  const pending = currentDemo?.pending ?? null;
-  const adsLeft = AD_DAILY_LIMIT - (currentDemo?.adCount ?? 0);
-  const adDone = adSeconds >= AD_SECONDS;
-  const pendingAd = pending?.kind === 'ad' ? pending.id : null;
+  const amount = points === null ? '—' : points.toLocaleString('ko-KR');
+  const pointsDescription = points === null ? '로그인 후 포인트를 확인할 수 있어요' : null;
+  const offer = ad.offer;
+  const rewardTitle = offer ? `광고 보고 ${offer.rewardPoints.toLocaleString('ko-KR')}P 받기` : '광고 보고 포인트 받기';
+  const adBusy = ad.phase !== 'idle';
+  const simulatedAdOpen = ad.simulated && ad.phase === 'watching';
+  const adSeconds = ad.simulatedSeconds - ad.secondsLeft;
 
-  // 광고 창은 5초 동안 주 버튼을 막는다. 실제 광고는 아직 없어 시간만 센다.
-  useEffect(() => {
-    if (pendingAd === null) return;
-    const timer = setInterval(() => setAdSeconds((value) => {
-      if (value + 1 >= AD_SECONDS) clearInterval(timer);
-      return Math.min(value + 1, AD_SECONDS);
-    }), 1000);
-    return () => clearInterval(timer);
-  }, [pendingAd]);
+  const rewardCard = !user ? <Button label="로그인하고 광고 보상 받기" variant="secondary" disabled={isRestoring}
+      onPress={() => router.push('/auth/login')} />
+    : !ad.available ? null
+      : ad.status === 'loading' ? <LoadingState compact />
+        : ad.status === 'error' ? <EmptyState title="광고 보상을 불러오지 못했어요" description="잠시 후 다시 시도해 주세요." />
+          : !offer ? <AppText style={styles.notice}>지금은 받을 수 있는 광고 보상이 없어요.</AppText>
+            : <Pressable accessibilityRole="button" accessibilityLabel={rewardTitle}
+                accessibilityState={{ disabled: isRestoring || !ad.canWatch || adBusy, busy: adBusy }}
+                disabled={isRestoring || !ad.canWatch || adBusy}
+                onPress={() => void ad.watch()} style={[styles.rewardCard, !ad.canWatch && styles.rewardCardDone]}>
+                <View style={styles.giftIcon}><Icon name="gift" size={22} color={ad.canWatch ? colors.accent : colors.muted} /></View>
+                <View style={styles.rewardCopy}>
+                  <AppText weight="semibold" style={!ad.canWatch ? styles.rewardTitleDone : undefined}>{rewardTitle}</AppText>
+                  <AppText style={styles.rewardMeta}>{adRewardBusyLabel(ad) ?? (ad.canWatch
+                    ? `오늘 ${offer.remainingToday}번 남음`
+                    : `오늘 ${offer.dailyLimit}번 모두 받았어요 · 내일 다시 받을 수 있어요`)}</AppText>
+                </View>
+                {ad.canWatch && !adBusy ? <Icon name="chevron-right" size={18} color={colors.muted} /> : null}
+              </Pressable>;
 
-  const confirmPack = (event: GestureResponderEvent) => {
-    // 창을 연 Enter가 그대로 충전되지 않게, 창이 열린 직후의 키보드 입력은 버린다.
-    if (isKeyboardPress(event) && Date.now() - openedAt.current < KEYBOARD_PRESS_GUARD_MS) return;
-    if (pending) confirmDemo(pending.id);
-  };
-
-  const historyHeader = <>
-    {currentDemo?.items.length ? <View style={styles.demoHistory}>
-      <AppText weight="semibold" style={styles.historySectionTitle}>체험 내역</AppText>
-      {currentDemo.items.map((item) => <View key={item.uuid}>{renderHistoryItem({ item })}</View>)}
-    </View> : null}
-    <AppText weight="semibold" style={styles.historySectionTitle}>실제 이용 내역</AppText>
-  </>;
+  const historyHeader = <AppText weight="semibold" style={styles.historySectionTitle}>이용 내역</AppText>;
 
   return <Page scroll={tab === 'charge'} contentStyle={[styles.page, !active && styles.chargePage]}>
     <Pressable accessibilityRole="button" accessibilityLabel="뒤로 가기" onPress={goBack} style={styles.backButton}>
@@ -310,7 +238,7 @@ export function PointsScreen() {
     </Pressable>
     <AppText weight="bold" accessibilityRole="header" style={styles.headingTitle}>포인트</AppText>
     <View style={styles.balanceArea}>
-      <AppText style={styles.balanceLabel}>{currentDemo ? '체험 포인트' : '사용 가능한 포인트'}</AppText>
+      <AppText style={styles.balanceLabel}>사용 가능한 포인트</AppText>
       <AppText weight="bold" style={styles.balance}>{amount}<AppText weight="bold" style={styles.balanceP}>P</AppText></AppText>
       {pointsDescription ? <AppText style={styles.balanceDescription}>{pointsDescription}</AppText> : null}
     </View>
@@ -326,31 +254,15 @@ export function PointsScreen() {
       })}
     </View>
     {tab === 'charge' ? <View style={styles.chargeContent}>
-      <Pressable accessibilityRole="button" accessibilityLabel="광고 보고 10P 받기"
-        accessibilityState={{ disabled: isRestoring || adsLeft <= 0 }}
-        disabled={isRestoring || adsLeft <= 0}
-        onPress={() => openDemo('ad', AD_REWARD_POINTS)} style={[styles.rewardCard, adsLeft <= 0 && styles.rewardCardDone]}>
-        <View style={styles.giftIcon}><Icon name="gift" size={22} color={adsLeft <= 0 ? colors.muted : colors.accent} /></View>
-        <View style={styles.rewardCopy}>
-          <AppText weight="semibold" style={adsLeft <= 0 ? styles.rewardTitleDone : undefined}>광고 보고 10P 받기</AppText>
-          <AppText style={styles.rewardMeta}>{adsLeft <= 0 ? '오늘 5번 모두 받았어요 · 내일 다시 받을 수 있어요' : `오늘 ${adsLeft}번 남음`}</AppText>
-        </View>
-        {adsLeft > 0 ? <Icon name="chevron-right" size={18} color={colors.muted} /> : null}
-      </Pressable>
-      {packs.map((pack) => <Pressable key={pack.points} accessibilityRole="button"
-        accessibilityLabel={`${pack.points}P 충전 체험`} onPress={() => openDemo('pack', pack.points, pack.price)}
-        disabled={isRestoring} accessibilityState={{ disabled: isRestoring }}
-        style={styles.packCard}>
-        <AppText weight="bold" style={styles.packPoints}>{pack.points}<AppText weight="bold" style={styles.packP}>P</AppText></AppText>
-        <AppText weight="semibold" style={styles.priceText}>{pack.price}</AppText>
-      </Pressable>)}
-      <AppText style={styles.notice}>실제 결제되지 않으며 체험 포인트는 이 화면을 나가면 초기화돼요.</AppText>
+      {rewardCard}
+      {ad.error ? <AppText accessibilityRole="alert" style={styles.error}>{getErrorMessage(ad.error)}</AppText> : null}
+      <View style={[styles.packCard, styles.packCardDisabled]} accessible accessibilityLabel="포인트 충전 준비 중">
+        <AppText weight="semibold" style={styles.packTitle}>포인트 충전</AppText>
+        <AppText weight="semibold" style={styles.preparing}>준비 중</AppText>
+      </View>
+      <AppText style={styles.notice}>결제 충전은 준비 중이에요. 지금은 광고를 보고 포인트를 받을 수 있어요.</AppText>
       <View style={styles.footerNote}><Icon name="check-circle" size={16} color={colors.muted} />
         <AppText style={styles.footerText}>한 번 연 회차는 다시 볼 때 무료예요.</AppText></View>
-      {currentDemo?.items.length ? <View style={styles.chargeDemoHistory}>
-        <AppText weight="semibold" style={styles.historySectionTitle}>체험 내역</AppText>
-        {currentDemo.items.map((item) => <View key={item.uuid}>{renderHistoryItem({ item })}</View>)}
-      </View> : null}
     </View> : <FlatList
       data={visibleHistory?.items ?? []}
       keyExtractor={(item) => item.uuid}
@@ -372,41 +284,23 @@ export function PointsScreen() {
       style={styles.historyList}
       contentContainerStyle={styles.historyListContent}
     />}
-    <Modal visible={!!pending} transparent animationType="fade" onRequestClose={() => closeDemo(pending?.id)}>
+    <Modal visible={simulatedAdOpen} transparent animationType="fade" onRequestClose={ad.cancel}>
       <View style={styles.modalBackdrop}>
-        {pending?.kind === 'ad' ? <View style={styles.modalCard} accessibilityRole="alert" accessibilityLabel="광고 보고 10P 받기">
-          <AppText weight="semibold" style={styles.trial}>체험판</AppText>
-          <Peeka slot={adDone ? 'loading' : 'loadingEgg'} size={88} />
-          <AppText weight="bold" accessibilityRole="header" style={styles.modalTitle}>광고 보고 10P 받기</AppText>
+        <View style={styles.modalCard} accessibilityRole="alert" accessibilityLabel={rewardTitle}>
+          <AppText weight="semibold" style={styles.trial}>개발용 광고 화면</AppText>
+          <Peeka slot="loadingEgg" size={88} />
+          <AppText weight="bold" accessibilityRole="header" style={styles.modalTitle}>{rewardTitle}</AppText>
           <AppText style={styles.modalDescription} accessibilityLiveRegion="polite">
-            {adDone ? '광고가 끝났어요. 10P를 받아 가세요.' : '광고를 5초 보면 10P를 받을 수 있어요. '}
-            {adDone ? null : <AppText weight="bold" style={styles.modalCountdown}>{`${AD_SECONDS - adSeconds}초 남음`}</AppText>}
+            {'광고가 끝나면 포인트를 받아요. '}
+            <AppText weight="bold" style={styles.modalCountdown}>{`${ad.secondsLeft}초 남음`}</AppText>
           </AppText>
           <View style={styles.adTrack} accessible accessibilityRole="progressbar" accessibilityLabel="광고 진행"
-            accessibilityValue={{ min: 0, max: AD_SECONDS, now: adSeconds }}>
-            <View style={[styles.adFill, { width: `${(adSeconds / AD_SECONDS) * 100}%` }]} />
+            accessibilityValue={{ min: 0, max: ad.simulatedSeconds, now: adSeconds }}>
+            <View style={[styles.adFill, { width: `${ad.simulatedSeconds ? (adSeconds / ad.simulatedSeconds) * 100 : 0}%` }]} />
           </View>
-          <Button label={adDone ? '10P 받기' : `${AD_SECONDS - adSeconds}초 후 10P 받기`} disabled={!adDone}
-            onPress={() => confirmDemo(pending.id)} style={styles.modalPrimary} />
-          <Button label="취소" variant="ghost" onPress={() => closeDemo(pending.id)} style={styles.modalCancel} />
-          <AppText style={styles.modalFineprint}>{adDone ? '실제 광고가 아닌 화면 체험이에요.' : '5초가 지나기 전에 닫으면 포인트가 지급되지 않아요.'}</AppText>
-        </View> : pending ? <View style={styles.modalCard} accessibilityRole="alert" accessibilityLabel={`${pending.amount.toLocaleString('ko-KR')}P를 충전할까요?`}>
-          <AppText weight="semibold" style={styles.trial}>체험판</AppText>
-          <View style={styles.modalIcon}><Icon name="credit-card" size={40} color={colors.accent} /></View>
-          <AppText weight="bold" accessibilityRole="header" style={styles.modalTitle}>{`${pending.amount.toLocaleString('ko-KR')}P를 충전할까요?`}</AppText>
-          <AppText style={styles.modalDescription}>다음 회차를 바로 이어볼 수 있어요.</AppText>
-          <View style={styles.summary}>
-            <View style={styles.summaryRow}><AppText style={styles.summaryLabel}>선택한 포인트</AppText>
-              <AppText weight="semibold" style={styles.summaryValue}>{`${pending.amount.toLocaleString('ko-KR')}P`}</AppText></View>
-            <View style={styles.summaryRow}><AppText style={styles.summaryLabel}>가격</AppText>
-              <AppText weight="semibold" style={styles.summaryValue}>{pending.price}</AppText></View>
-            <View style={[styles.summaryRow, styles.summaryTotal]}><AppText style={styles.summaryLabel}>충전 후 잔액</AppText>
-              <AppText weight="bold" style={styles.summaryValue}>{`${((currentDemo?.balance ?? 0) + pending.amount).toLocaleString('ko-KR')}P`}</AppText></View>
-          </View>
-          <Button label={`${pending.amount.toLocaleString('ko-KR')}P 충전하기`} onPress={confirmPack} style={styles.modalPrimary} />
-          <Button label="취소" variant="ghost" onPress={() => closeDemo(pending.id)} style={styles.modalCancel} />
-          <AppText style={styles.modalFineprint}>실제 결제되지 않는 화면 체험이에요.</AppText>
-        </View> : null}
+          <Button label="닫기" variant="ghost" onPress={ad.cancel} style={styles.modalCancel} />
+          <AppText style={styles.modalFineprint}>개발 빌드에서만 보이는 광고 대신 화면이에요. 끝나기 전에 닫으면 포인트를 받지 않아요.</AppText>
+        </View>
       </View>
     </Modal>
   </Page>;
@@ -436,17 +330,16 @@ const useStyles = createThemedStyles((colors) => ({
   rewardTitleDone: { color: colors.muted },
   rewardMeta: { color: colors.muted, ...textSizes.caption12 },
   packCard: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.md, paddingHorizontal: spacing.md },
-  packPoints: { color: colors.text, ...textSizes.body18 },
-  packP: { color: colors.muted, ...textSizes.label14 },
-  priceText: { color: colors.text, ...textSizes.label14 },
+  packCardDisabled: { backgroundColor: 'transparent', borderColor: colors.border },
+  packTitle: { color: colors.muted, ...textSizes.body16 },
+  preparing: { color: colors.muted, ...textSizes.label14 },
+  error: { color: colors.danger, ...textSizes.caption12, textAlign: 'center' },
   notice: { color: colors.muted, ...textSizes.caption12, textAlign: 'center' },
   footerNote: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
   footerText: { color: colors.muted, ...textSizes.caption12 },
-  chargeDemoHistory: { marginTop: spacing.sm },
   historyList: { flex: 1, minHeight: 120 },
   historyListContent: { gap: 0, paddingBottom: spacing.lg, flexGrow: 1 },
   historySectionTitle: { color: colors.text, ...textSizes.body18, marginBottom: spacing.xs },
-  demoHistory: { marginBottom: spacing.lg },
   historyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingVertical: spacing.sm },
   historyIcon: { width: 40, height: 40, borderRadius: radius.pill, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   historyCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
@@ -459,18 +352,11 @@ const useStyles = createThemedStyles((colors) => ({
   modalBackdrop: { flex: 1, padding: spacing.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop },
   modalCard: { width: '100%', maxWidth: 400, alignItems: 'center', gap: spacing.sm, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing.lg },
   trial: { color: colors.muted, ...textSizes.badge11 },
-  modalIcon: { width: 88, height: 88, borderRadius: radius.pill, backgroundColor: colors.elevated, alignItems: 'center', justifyContent: 'center' },
   modalTitle: { color: colors.text, ...textSizes.heading24, textAlign: 'center' },
   modalDescription: { color: colors.muted, ...textSizes.label14, textAlign: 'center' },
   modalCountdown: { color: colors.text, ...textSizes.label14 },
   adTrack: { alignSelf: 'stretch', height: 3, borderRadius: radius.pill, backgroundColor: colors.border, overflow: 'hidden' },
   adFill: { height: 3, backgroundColor: colors.accent },
-  summary: { alignSelf: 'stretch', gap: spacing.sm, padding: spacing.md, backgroundColor: colors.background, borderRadius: radius.md },
-  summaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  summaryTotal: { paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
-  summaryLabel: { color: colors.muted, ...textSizes.label14 },
-  summaryValue: { color: colors.text, ...textSizes.label14 },
-  modalPrimary: { alignSelf: 'stretch', marginTop: spacing.xs },
   modalCancel: { alignSelf: 'stretch' },
   modalFineprint: { color: colors.muted, ...textSizes.caption12, textAlign: 'center' },
 }));

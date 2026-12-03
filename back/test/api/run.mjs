@@ -10,6 +10,7 @@ import { acquireContentLock } from './contentLock.mjs';
 import { createFixtureContext } from './fixtureContext.mjs';
 import { parseSuiteArguments } from './suites.mjs';
 import { createPointHistoryFixtures } from './pointHistoryFixtures.mjs';
+import { adRewardTestProvider, createAdRewardFixtures } from './adRewardFixtures.mjs';
 import { createWatchHistoryFixtures } from './watchHistoryFixtures.mjs';
 import { readCatalogPages } from './catalogPages.mjs';
 import { createDramaPaginationFixtures } from './dramaPaginationFixtures.mjs';
@@ -199,6 +200,7 @@ async function main() {
   let savedVideoFixture;
   let watchHistoryFixture;
   let pointHistoryFixture;
+  let adRewardFixture;
   let dramaPaginationFixture;
   let subtitleFixture;
   let ownedSavedPairs = [];
@@ -405,6 +407,29 @@ async function main() {
       if (exitCode !== 0) throw new Error('Postman point-history verification failed.');
       await pointHistoryFixture.verifyUnchanged();
       await coordinate('verified', { suite: ['point-history'], runId: fixtureContext.runId,
+        userUuids: fixtureContext.userUuids, progressPairs: [] });
+      return exitCode;
+    }
+    if (suites.length === 1 && suites[0].id === 'ad-rewards') {
+      const provider = adRewardTestProvider();
+      adRewardFixture = createAdRewardFixtures({ db, runId: fixtureContext.runId });
+      const values = await adRewardFixture.prepare({ entitled });
+      directory = mkdtempSync(join(tmpdir(), 'aivideo-postman-'));
+      const environmentFile = join(directory, 'environment.json');
+      const environmentValues = {
+        baseUrl, adRewardProvider: provider,
+        entitledLoginId: entitled.loginId, entitledPassword: entitled.password, entitledUserUuid: entitledUuid,
+        unentitledLoginId: unentitled.loginId, unentitledPassword: unentitled.password, unentitledUserUuid: unentitledUuid,
+        ...values,
+      };
+      writeFileSync(environmentFile, JSON.stringify({ name: 'Ad reward API test', values:
+        Object.entries(environmentValues).map(([key, value]) => ({ key, value, enabled: true, type: 'secret' })) }), { mode: 0o600 });
+      await coordinate('prepared', { suite: ['ad-rewards'], runId: fixtureContext.runId,
+        userUuids: fixtureContext.userUuids, progressPairs: [] });
+      exitCode = await runSuites(['--environment', environmentFile], false);
+      if (exitCode !== 0) throw new Error('Postman ad-rewards verification failed.');
+      await adRewardFixture.verify({ provider, entitled, unentitled });
+      await coordinate('verified', { suite: ['ad-rewards'], runId: fixtureContext.runId,
         userUuids: fixtureContext.userUuids, progressPairs: [] });
       return exitCode;
     }
@@ -1083,6 +1108,7 @@ async function main() {
       if (subtitleFixture) await attemptCleanup(() => subtitleFixture.cleanup());
       if (dramaPaginationFixture) await attemptCleanup(() => dramaPaginationFixture.cleanup());
       if (pointHistoryFixture) await attemptCleanup(() => pointHistoryFixture.cleanup());
+      if (adRewardFixture) await attemptCleanup(() => adRewardFixture.cleanup());
       if (!cleanupErrors.length) process.send?.({ type: 'cleaned', suite: suites.map(suite => suite.id), runId: fixtureContext.runId,
         userUuids: fixtureContext.userUuids, progressPairs: ownedPairs });
     } finally {

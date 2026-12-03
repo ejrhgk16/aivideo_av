@@ -26,3 +26,33 @@ export type PointHistoryPage = {
   page: number;
   hasNext: boolean;
 };
+
+export type PointBalanceResponse = {
+  availablePoints: number;
+};
+
+export type AdRewardOffer = {
+  uuid: string;
+  rewardPoints: number;
+  dailyLimit: number;
+  remainingToday: number;
+};
+
+export type AdRewardOfferList = {
+  offers: AdRewardOffer[];
+};
+
+export type AdRewardClaimStart = {
+  claimUuid: string;
+  offerUuid: string;
+  rewardPoints: number;
+  expiresAt: string;
+  ssv: { userId: string; customData: string };
+};
+
+export type AdRewardClaimComplete = {
+  claimUuid: string;
+  status: 'COMPLETED';
+  rewardPoints: number;
+  availablePoints: number;
+};

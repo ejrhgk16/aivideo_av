@@ -26,6 +26,21 @@ npm --prefix front run start -- --port 8081
 - 이미지·영상 URL은 API 응답을 사용한다. `media/`는 Git에서 제외된 로컬 작업 공간이며 앱 번들·공개 자산과 별개다.
 - 한국 시각 표시는 [API 시간 기준](../_docs/api/00-overview/conventions.md#시간과-공개-콘텐츠)에 맞춰 클라이언트에서 변환한다.
 
+## 광고 보상
+
+포인트가 모자라면 잠금 창·끝 카드의 주 버튼이 "광고 보고 {N}P 받기"가 된다(N은 `GET /me/ad-rewards`의 `rewardPoints`). 흐름과 서버 검증은 [광고 보상 API](../_docs/api/05-economy/ad-rewards.md), 광고 표시는 `src/features/economy/adRewardPlayer*.ts`가 맡는다.
+
+| 실행 | 광고 표시 |
+| --- | --- |
+| Android/iOS 개발 빌드·운영 빌드 | Google Mobile Ads(`react-native-google-mobile-ads`) 보상형 광고. `serverSideVerificationOptions`에 서버가 준 `userId`·`customData`를 넘긴다 |
+| Expo Go, 웹 개발 서버 | 네이티브 SDK가 없어 개발 빌드(`__DEV__`)에서만 5초 개발용 광고 화면을 보여 준다 |
+| 운영 웹 | 광고 메뉴를 숨기고 "포인트 확인하기"로 포인트 화면에 보낸다 |
+
+- 광고 SDK는 Expo Go에서 동작하지 않는다. 실제 광고를 보려면 개발 빌드가 필요하다: `npx expo prebuild` 후 `npm --prefix front run android -- --port 8081`(iOS는 macOS) 또는 EAS 개발 빌드.
+- `app.json`의 `react-native-google-mobile-ads` 플러그인 `androidAppId`·`iosAppId`는 지금 Google 테스트 앱 ID다. 출시 전 AdMob 콘솔의 실제 앱 ID로 바꾼다.
+- 광고 단위 ID는 `.env.production`의 `EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_ANDROID`, `EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_IOS`에 넣는다(공개 값). 개발 빌드는 값이 없으면 Google 테스트 광고 단위를 쓰고, 운영 빌드에 값이 없으면 광고 메뉴를 숨긴다.
+- 개발 백엔드(`AD_REWARD_PROVIDER=dev`)는 광고가 끝난 뒤 완료 요청만으로 지급한다. 운영 백엔드는 AdMob SSV가 도착해야 지급하며, 앱은 완료 요청을 2초 간격으로 최대 6번 다시 보낸다.
+
 ## 인증 시안 소스
 
 `auth-prototype/`은 `ai/app-auth`의 `0f10df4c180a8b613cb4dd07d3d85d616e2d3ea7` 커밋에서 `front/`를 복사한 별도 프로젝트다. 원본의 실행 안내(`README.md`)와 에이전트 지침(`CLAUDE.md`)은 복사하지 않았다. 현재 `front/`와 자동으로 동기화되지 않는다.
@@ -45,7 +60,7 @@ npm --prefix front run start -- --port 8081
 - 소셜 로그인은 `UserProvider`의 `socialLogin`이 기존 로그인과 같은 세션 큐로 토큰을 저장·반영한다. 로그인 중 표시와 오류 문구는 `AuthLoginScreen`·`AuthCallbackScreen` 로컬 상태다. 웹은 제공자 화면을 다녀오는 동안 진행 중인 시도(제공자·state·PKCE verifier·redirect URI)를 sessionStorage 키 `auth.socialPending`에 두고, `/auth/callback`에서 한 번 읽고 바로 지운다. 네이티브는 이 값을 메모리에만 둔다.
 - 첫 이용 설정의 입력·동의·저장 중·보호자 요청 대기 상태는 `AuthOnboardingScreen`이 로컬로 소유한다. 생년월일 단계의 "다음"에서 `POST /me/onboarding`으로 저장하며 `UserProvider` 세션은 바꾸지 않는다. 보호자 동의 요청은 서버로 보내지 않는다.
 - 저장 여부·현재 영상의 진행률 tracker·저장/시청 목록은 해당 화면에서 관리한다. 보관함의 저장 취소 알림과 되돌리기 대상은 `LibraryScreen` 로컬 상태이며 탭·계정·세션이 바뀌거나 화면을 벗어나면 버린다. feature의 API 호출은 `common/http/api.ts`를 통해 `features/user/sessionClient.ts`를 사용한다.
-- 포인트 체험 잔액·내역·광고 횟수와 광고 창의 5초 대기는 `PointsScreen` 로컬 상태이며 탭 전환 동안 유지하고 화면 이탈·계정/세션 변경 시 초기화한다. 실제 `UserProvider` 포인트와 API 거래는 변경하지 않는다.
+- 포인트 잔액은 `UserProvider`가 소유한다. 로그인·refresh·구매 응답 외에 포인트 화면 진입 시 `GET /me/points`로, 광고 보상 완료 시 완료 응답의 `availablePoints`로 갱신한다. 광고 보상 목록·남은 횟수·진행 단계(준비·시청·확인)와 개발용 광고 화면의 남은 초는 `useAdReward`를 쓰는 화면(포인트 화면, 잠금 창, 회차 끝 카드)의 로컬 상태이며 계정·세션이 바뀌면 진행 중인 흐름을 버린다. 결제 충전은 "준비 중"으로만 표시하며 상태가 없다.
 - Access는 메모리, 네이티브 Refresh는 SecureStore, 웹 Refresh는 서버의 HttpOnly 쿠키에 둔다. 인증·복원·만료는 [인증 계약](../_docs/api/00-overview/authentication.md)·[오류 정의](../_docs/api/00-overview/error-code.md), 재생은 [재생 계약](../_docs/api/04-playback/README.md)을 따른다.
 
 ## 검증

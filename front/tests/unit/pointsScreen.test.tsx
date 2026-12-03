@@ -4,12 +4,18 @@ import { act, fireEvent, screen, userEvent, within } from '@testing-library/reac
 import { Stack } from 'expo-router';
 import { renderRouter, testRouter } from 'expo-router/testing-library';
 import { getPointHistory, type PointHistoryItem, type PointHistoryPage } from '@/features/economy/pointHistory';
+import { completeAdRewardClaim, getAdRewardOffers, getPointBalance, startAdRewardClaim } from '@/features/economy/adRewards';
+import { getAdRewardPlayer } from '@/features/economy/adRewardPlayer';
 import { useUser, type User } from '@/features/user/UserProvider';
 import { PointsScreen } from '@/screens/PointsScreen';
 import { palettes } from '@/common/theme/tokens';
 
 jest.mock('@/features/economy/pointHistory', () => ({ getPointHistory: jest.fn() }));
 jest.mock('@/features/user/UserProvider', () => ({ useUser: jest.fn() }));
+jest.mock('@/features/economy/adRewards', () => ({
+  getPointBalance: jest.fn(), getAdRewardOffers: jest.fn(), startAdRewardClaim: jest.fn(), completeAdRewardClaim: jest.fn(),
+}));
+jest.mock('@/features/economy/adRewardPlayer', () => ({ getAdRewardPlayer: jest.fn() }));
 
 type Deferred<T> = { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void };
 function deferred<T>(): Deferred<T> {
@@ -57,239 +63,22 @@ function installRequests() {
 
 afterEach(() => { jest.useRealTimers(); });
 
-async function finishAd(input: ReturnType<typeof userEvent.setup>) {
-  // 광고 창은 5초가 지나야 받기 버튼이 열린다.
-  act(() => { jest.advanceTimersByTime(5000); });
-  await input.press(screen.getByRole('button', { name: '10P 받기' }));
-}
+const offer = (remainingToday = 5) => ({ uuid: 'offer-1', rewardPoints: 20, dailyLimit: 5, remainingToday });
+const claim = { claimUuid: 'claim-1', offerUuid: 'offer-1', rewardPoints: 20, expiresAt: '2026-12-03T00:30:00.000Z',
+  ssv: { userId: 'hash', customData: 'claim-1' } };
+
+beforeEach(() => {
+  jest.mocked(getPointBalance).mockResolvedValue({ availablePoints: 1234 });
+  jest.mocked(getAdRewardOffers).mockResolvedValue({ offers: [offer()] });
+  jest.mocked(startAdRewardClaim).mockResolvedValue(claim);
+  jest.mocked(completeAdRewardClaim).mockResolvedValue({ claimUuid: 'claim-1', status: 'COMPLETED', rewardPoints: 20, availablePoints: 1254 });
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'simulated', seconds: 5 });
+});
 
 const page = (items: PointHistoryItem[], pageNumber = 1, hasNext = false): PointHistoryPage => ({ items, page: pageNumber, hasNext });
 const transaction = (uuid: string, transactionType: PointHistoryItem['transactionType'], amount: number, balanceAfter: number,
   episode: PointHistoryItem['episode'] = null, createdAt = '2026-11-03T18:04:00.000Z'): PointHistoryItem =>
   ({ uuid, transactionType, amount, balanceAfter, createdAt, episode });
-
-test('charge tab exposes demo actions and sample prices without loading history; history route loads page one', async () => {
-  const chargeRequests = installRequests();
-  const charge = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
-  expect(getPointHistory).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: '광고 보고 10P 받기' })).toBeOnTheScreen();
-  expect(screen.getByText('오늘 5번 남음')).toBeOnTheScreen();
-  expect(screen.getByText('1,234P')).toBeOnTheScreen();
-  expect(screen.getByText('100P')).toBeOnTheScreen();
-  expect(screen.getByText('300P')).toBeOnTheScreen();
-  expect(screen.getByText('600P')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: '100P 충전 체험' })).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: '300P 충전 체험' })).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: '600P 충전 체험' })).toBeOnTheScreen();
-  expect(screen.getByText('₩1,100')).toBeOnTheScreen();
-  expect(screen.getByText('₩3,300')).toBeOnTheScreen();
-  expect(screen.getByText('₩6,600')).toBeOnTheScreen();
-  expect(screen.queryByText('준비 중')).toBeNull();
-  expect(screen.getByText('실제 결제되지 않으며 체험 포인트는 이 화면을 나가면 초기화돼요.')).toBeOnTheScreen();
-  expect(chargeRequests.pages).toEqual([]);
-  charge.unmount();
-
-  const historyRequests = installRequests();
-  const history = renderPoints(makeSession(makeUser('user-a'), 2000, 1), 'history');
-  expect(historyRequests.pages).toEqual([1]);
-  history.unmount();
-});
-
-test('ad reward cancel adds nothing and five confirmed rewards disable the action', async () => {
-  jest.useFakeTimers();
-  const input = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  installRequests();
-  const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
-
-  await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
-  expect(screen.getByRole('header', { name: '광고 보고 10P 받기' })).toBeOnTheScreen();
-  await input.press(screen.getByRole('button', { name: '취소' }));
-  expect(screen.getByText('1,234P')).toBeOnTheScreen();
-  expect(screen.getByText('오늘 5번 남음')).toBeOnTheScreen();
-
-  for (let count = 1; count <= 5; count += 1) {
-    await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
-    await finishAd(input);
-    expect(screen.getByText(`${(1234 + count * 10).toLocaleString('ko-KR')}P`)).toBeOnTheScreen();
-    expect(screen.getByText(count === 5 ? '오늘 5번 모두 받았어요 · 내일 다시 받을 수 있어요' : `오늘 ${5 - count}번 남음`)).toBeOnTheScreen();
-  }
-  expect(screen.getByRole('button', { name: '광고 보고 10P 받기' })).toBeDisabled();
-  expect(screen.getAllByText('+10P').length).toBeGreaterThanOrEqual(5);
-  view.unmount();
-});
-
-test('each demo pack shows its example price, can be canceled, and can be purchased again', async () => {
-  jest.useFakeTimers();
-  const input = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  installRequests();
-  const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
-  let balance = 1234;
-
-  const packs = [
-    { label: '100P 충전 체험', points: 100, price: '₩1,100' },
-    { label: '300P 충전 체험', points: 300, price: '₩3,300' },
-    { label: '600P 충전 체험', points: 600, price: '₩6,600' },
-  ];
-  for (const pack of packs) {
-    await input.press(screen.getByRole('button', { name: pack.label }));
-    // React Native Modal is a native boundary; scope this assertion to its rendered subtree.
-    const modal = within(screen.UNSAFE_getByType(Modal));
-    expect(modal.getByText(pack.price)).toBeOnTheScreen();
-    await input.press(screen.getByRole('button', { name: '취소' }));
-    expect(screen.getByText(`${balance.toLocaleString('ko-KR')}P`)).toBeOnTheScreen();
-
-    await input.press(screen.getByRole('button', { name: pack.label }));
-    await input.press(screen.getByRole('button', { name: `${pack.points}P 충전하기` }));
-    balance += pack.points;
-    expect(screen.getByText(`${balance.toLocaleString('ko-KR')}P`)).toBeOnTheScreen();
-  }
-  await input.press(screen.getByRole('button', { name: '100P 충전 체험' }));
-  await input.press(screen.getByRole('button', { name: '100P 충전하기' }));
-  balance += 100;
-  expect(screen.getByText(`${balance.toLocaleString('ko-KR')}P`)).toBeOnTheScreen();
-  view.unmount();
-});
-
-test('confirming a charge twice from the same modal applies it once', async () => {
-  jest.useFakeTimers();
-  const input = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  installRequests();
-  const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
-  await input.press(screen.getByRole('button', { name: '100P 충전 체험' }));
-  const confirm = screen.getByRole('button', { name: '100P 충전하기' });
-
-  fireEvent.press(confirm);
-  fireEvent.press(confirm);
-
-  expect(screen.getByText('1,334P')).toBeOnTheScreen();
-  expect(screen.getAllByText('+100P')).toHaveLength(1);
-  view.unmount();
-});
-
-test('demo balance and rows stay local across tabs and remain separate from real history', async () => {
-  jest.useFakeTimers();
-  const input = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  const requests = installRequests();
-  const session = makeSession(makeUser('user-a'), 1234, 1);
-  const view = renderPoints(session, 'charge');
-
-  await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
-  await finishAd(input);
-  await input.press(screen.getByRole('button', { name: '100P 충전 체험' }));
-  await input.press(screen.getByRole('button', { name: '100P 충전하기' }));
-  expect(screen.getByText('1,344P')).toBeOnTheScreen();
-
-  await input.press(screen.getByRole('tab', { name: '이용 내역' }));
-  expect(screen.getByText('체험 내역')).toBeOnTheScreen();
-  expect(screen.getByText('실제 이용 내역')).toBeOnTheScreen();
-  expect(screen.getByRole('progressbar', { name: '로딩 중' })).toBeBusy();
-  expect(screen.getByText('1,344P')).toBeOnTheScreen();
-  await act(async () => {
-    requests.requests[0].resolve(page([
-      transaction('real-1', 'EPISODE_UNLOCK', -30, 970, { dramaTitle: '작품', episodeNumber: 1 }),
-    ]));
-    await requests.requests[0].promise;
-  });
-  expect(screen.getByText('작품 · 1화')).toBeOnTheScreen();
-  expect(screen.getByText('거래 후 잔액 970P')).toBeOnTheScreen();
-  expect(screen.getByText('1,344P')).toBeOnTheScreen();
-  expect(session.setPoints).not.toHaveBeenCalled();
-  expect(session.setUser).not.toHaveBeenCalled();
-
-  view.setSession(makeSession(makeUser('user-a'), 9999, 1));
-  expect(screen.getByText('1,344P')).toBeOnTheScreen();
-  expect(screen.getByText('거래 후 잔액 970P')).toBeOnTheScreen();
-
-  await input.press(screen.getByRole('tab', { name: '충전하기' }));
-  expect(screen.getByText('1,344P')).toBeOnTheScreen();
-  expect(screen.getAllByText('체험 내역')).toHaveLength(1);
-  view.unmount();
-});
-
-test('demo rows remain visible with actual history loading, failure and empty states', async () => {
-  jest.useFakeTimers();
-  const input = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  const requests = installRequests();
-  const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
-  await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
-  await finishAd(input);
-  await input.press(screen.getByRole('tab', { name: '이용 내역' }));
-  expect(screen.getByText('체험 내역')).toBeOnTheScreen();
-  expect(screen.getByText('실제 이용 내역')).toBeOnTheScreen();
-  expect(screen.getByRole('progressbar', { name: '로딩 중' })).toBeBusy();
-
-  await act(async () => {
-    requests.requests[0].reject(new Error('offline'));
-    try { await requests.requests[0].promise; } catch {}
-  });
-  expect(screen.getByText('체험 내역')).toBeOnTheScreen();
-  expect(screen.getByText('이용 내역을 불러오지 못했어요')).toBeOnTheScreen();
-  fireEvent.press(screen.getByRole('button', { name: '다시 시도' }));
-  expect(requests.pages).toEqual([1, 1]);
-  await act(async () => {
-    requests.requests[1].resolve(page([]));
-    await requests.requests[1].promise;
-  });
-  expect(screen.getByText('체험 내역')).toBeOnTheScreen();
-  expect(screen.getByText('포인트 이용 내역이 없어요')).toBeOnTheScreen();
-  view.unmount();
-});
-
-test('demo survives tab and query changes, then resets on blur, unmount and account or session change', async () => {
-  jest.useFakeTimers();
-  const input = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  installRequests();
-  const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
-
-  await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
-  await finishAd(input);
-  await input.press(screen.getByRole('tab', { name: '이용 내역' }));
-  expect(screen.getByText('1,244P')).toBeOnTheScreen();
-  act(() => testRouter.setParams({ tab: 'history' }));
-  expect(screen.getByText('1,244P')).toBeOnTheScreen();
-  act(() => testRouter.setParams({ tab: 'charge' }));
-  expect(screen.getByText('1,244P')).toBeOnTheScreen();
-
-  await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
-  testRouter.push('/away');
-  testRouter.back();
-  expect(screen.getByText('1,234P')).toBeOnTheScreen();
-  expect(screen.queryByText('체험 내역')).toBeNull();
-
-  await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
-  view.setSession(makeSession(makeUser('user-b'), 4321, 2));
-  expect(screen.queryByRole('header', { name: '광고 보고 10P 받기' })).toBeNull();
-  expect(screen.getByText('4,321P')).toBeOnTheScreen();
-
-  await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
-  view.setSession(makeSession(makeUser('user-b'), 4321, 3));
-  expect(screen.queryByRole('header', { name: '광고 보고 10P 받기' })).toBeNull();
-  expect(screen.getByText('4,321P')).toBeOnTheScreen();
-  view.unmount();
-
-  const reentered = renderPoints(makeSession(makeUser('user-b'), 4321, 3), 'charge');
-  expect(screen.getByText('4,321P')).toBeOnTheScreen();
-  expect(screen.queryByText('체험 내역')).toBeNull();
-  reentered.unmount();
-});
-
-test('demo works for anonymous users and is disabled while restoring the session', async () => {
-  jest.useFakeTimers();
-  const input = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  installRequests();
-  const view = renderPoints(makeSession(null, null, 2), 'charge');
-  expect(screen.getByText('—P')).toBeOnTheScreen();
-  await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
-  await finishAd(input);
-  expect(screen.getByText('10P')).toBeOnTheScreen();
-  view.unmount();
-
-  installRequests();
-  const restoring = renderPoints(makeSession(makeUser('user-a'), 1234, 3, true), 'charge');
-  expect(screen.getByRole('button', { name: '광고 보고 10P 받기' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: '100P 충전 체험' })).toBeDisabled();
-  restoring.unmount();
-});
 
 test('history waits for session restoration and routes anonymous users to login before loading', async () => {
   const requests = installRequests();
@@ -456,51 +245,90 @@ test('screen title is "포인트" and the charge and history views use underline
   view.unmount();
 });
 
-test('the ad window keeps its claim button locked for five seconds and closing early grants nothing', async () => {
+test('charge tab shows the ad reward from the API, hides paid charging as coming soon and refreshes the balance', async () => {
+  const requests = installRequests();
+  const session = makeSession(makeUser('user-a'), 1200, 1);
+  const view = renderPoints(session, 'charge');
+  expect(await screen.findByRole('button', { name: '광고 보고 20P 받기' })).toBeOnTheScreen();
+  expect(screen.getByText('오늘 5번 남음')).toBeOnTheScreen();
+  expect(screen.getByText('1,200P')).toBeOnTheScreen();
+  expect(getPointBalance).toHaveBeenCalledTimes(1);
+  expect(session.setPoints).toHaveBeenCalledWith(1234);
+  expect(screen.getByLabelText('포인트 충전 준비 중')).toBeOnTheScreen();
+  expect(screen.getByText('준비 중')).toBeOnTheScreen();
+  expect(screen.queryByText(/₩/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /충전/ })).toBeNull();
+  expect(screen.queryByText(/10P/)).toBeNull();
+  expect(requests.pages).toEqual([]);
+  view.unmount();
+});
+
+test('watching the simulated ad starts a claim, completes it after five seconds and applies the server balance', async () => {
   jest.useFakeTimers();
   const input = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
   installRequests();
-  const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
-
-  await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
+  const session = makeSession(makeUser('user-a'), 1234, 1);
+  const view = renderPoints(session, 'charge');
+  await act(async () => { await Promise.resolve(); });
+  await input.press(screen.getByRole('button', { name: '광고 보고 20P 받기' }));
+  expect(startAdRewardClaim).toHaveBeenCalledWith('offer-1');
+  expect(screen.getByText('개발용 광고 화면')).toBeOnTheScreen();
   expect(screen.getByText('5초 남음')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: '5초 후 10P 받기' })).toBeDisabled();
-  act(() => { jest.advanceTimersByTime(3000); });
-  expect(screen.getByText('2초 남음')).toBeOnTheScreen();
-  fireEvent.press(screen.getByRole('button', { name: '2초 후 10P 받기' }));
-  await input.press(screen.getByRole('button', { name: '취소' }));
-  expect(screen.getByText('1,234P')).toBeOnTheScreen();
-  expect(screen.getByText('오늘 5번 남음')).toBeOnTheScreen();
-
-  await input.press(screen.getByRole('button', { name: '광고 보고 10P 받기' }));
-  expect(screen.getByText('5초 남음')).toBeOnTheScreen();
-  act(() => { jest.advanceTimersByTime(5000); });
-  expect(screen.getByText('광고가 끝났어요. 10P를 받아 가세요.')).toBeOnTheScreen();
-  await input.press(screen.getByRole('button', { name: '10P 받기' }));
-  expect(screen.getByText('1,244P')).toBeOnTheScreen();
+  for (let second = 0; second < 5; second += 1) act(() => { jest.advanceTimersByTime(1000); });
+  await act(async () => { await Promise.resolve(); });
+  expect(completeAdRewardClaim).toHaveBeenCalledWith('claim-1');
+  expect(session.setPoints).toHaveBeenLastCalledWith(1254);
   expect(screen.getByText('오늘 4번 남음')).toBeOnTheScreen();
   view.unmount();
 });
 
-test('the pack window summarizes the charge and ignores keyboard presses for 0.8s after opening', async () => {
-  const now = jest.spyOn(Date, 'now').mockReturnValue(10_000);
-  try {
-    installRequests();
-    const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
-    fireEvent.press(screen.getByRole('button', { name: '300P 충전 체험' }));
-    expect(screen.getByRole('header', { name: '300P를 충전할까요?' })).toBeOnTheScreen();
-    const modal = within(screen.UNSAFE_getByType(Modal));
-    expect(modal.getByText('₩3,300')).toBeOnTheScreen();
-    expect(modal.getByText('1,534P')).toBeOnTheScreen();
+test('closing the simulated ad early completes nothing and a used-up limit disables the reward', async () => {
+  jest.useFakeTimers();
+  const input = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  installRequests();
+  const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
+  await act(async () => { await Promise.resolve(); });
+  await input.press(screen.getByRole('button', { name: '광고 보고 20P 받기' }));
+  await input.press(screen.getByRole('button', { name: '닫기' }));
+  for (let second = 0; second < 5; second += 1) act(() => { jest.advanceTimersByTime(1000); });
+  await act(async () => { await Promise.resolve(); });
+  expect(completeAdRewardClaim).not.toHaveBeenCalled();
+  expect(screen.queryByText('개발용 광고 화면')).toBeNull();
+  view.unmount();
 
-    now.mockReturnValue(10_500);
-    fireEvent.press(screen.getByRole('button', { name: '300P 충전하기' }), { type: 'keyup' });
-    expect(screen.getByText('1,234P')).toBeOnTheScreen();
-    fireEvent.press(screen.getByRole('button', { name: '300P 충전하기' }), { type: 'click', detail: 1 });
-    expect(screen.getByText('1,534P')).toBeOnTheScreen();
-    expect(screen.queryByRole('header', { name: '300P를 충전할까요?' })).toBeNull();
-    view.unmount();
-  } finally {
-    now.mockRestore();
-  }
+  jest.mocked(getAdRewardOffers).mockResolvedValue({ offers: [offer(0)] });
+  const used = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByRole('button', { name: '광고 보고 20P 받기' })).toBeDisabled();
+  expect(screen.getByText('오늘 5번 모두 받았어요 · 내일 다시 받을 수 있어요')).toBeOnTheScreen();
+  used.unmount();
+});
+
+test('production web without an ad player hides the reward, and anonymous users are sent to login', async () => {
+  jest.mocked(getAdRewardPlayer).mockReturnValue(null);
+  installRequests();
+  const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.queryByRole('button', { name: /광고/ })).toBeNull();
+  expect(getAdRewardOffers).not.toHaveBeenCalled();
+  expect(screen.getByText('준비 중')).toBeOnTheScreen();
+  view.unmount();
+
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'simulated', seconds: 5 });
+  jest.mocked(getPointBalance).mockClear();
+  const anonymous = renderPoints(makeSession(null, null, 2), 'charge');
+  expect(screen.getByText('—P')).toBeOnTheScreen();
+  expect(getPointBalance).not.toHaveBeenCalled();
+  await userEvent.setup().press(screen.getByRole('button', { name: '로그인하고 광고 보상 받기' }));
+  expect(await screen.findByText('로그인 화면')).toBeOnTheScreen();
+  anonymous.unmount();
+});
+
+test('an ad reward error from the server is shown under the reward', async () => {
+  jest.mocked(startAdRewardClaim).mockRejectedValue(new Error('offline'));
+  installRequests();
+  const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
+  await userEvent.setup().press(await screen.findByRole('button', { name: '광고 보고 20P 받기' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('네트워크 연결을 확인하고 다시 시도해 주세요.');
+  view.unmount();
 });

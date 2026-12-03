@@ -7,6 +7,7 @@ import { createThemedStyles, useColors } from '@/common/theme/theme';
 import { radius, spacing, textSizes } from '@/common/theme/tokens';
 import type { DramaContent } from '@/features/drama/dramaContent';
 import { purchaseEpisode } from '@/features/economy/episodePurchase';
+import { adRewardBusyLabel, useAdReward } from '@/features/economy/useAdReward';
 import { useUser } from '@/features/user/UserProvider';
 
 type Episode = DramaContent['episodes'][number];
@@ -57,6 +58,11 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const canPurchase = user !== null && points !== null
     && episode !== null && episode.pricePoints <= points;
+  const shortOfPoints = user !== null && points !== null && episode !== null && !canPurchase;
+  const ad = useAdReward(shortOfPoints);
+  const adBusy = ad.phase !== 'idle';
+  const adLoading = ad.available && ad.status === 'loading';
+  const adReward = ad.offer ? formatPoints(ad.offer.rewardPoints) : null;
   const episodeNumber = episode?.episodeNumber;
   const price = episode?.pricePoints ?? 0;
   const episodeTitle = episode?.title && episode.title !== `${episodeNumber}화` ? ` · ${episode.title}` : '';
@@ -67,13 +73,14 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     amount: points === null ? '—' : formatPoints(points),
     amountAfter: canPurchase ? formatPoints(points - price) : null,
     canOpen: canPurchase,
-    // TODO(backend): 광고 보상 API가 생기면 포인트가 모자랄 때의 주 버튼을 "광고 보고 10P 받기"로 바꾼다.
     warning: user !== null && points !== null && !canPurchase
-      ? `포인트가 ${formatPoints(price - points)} 모자라요. 충전하면 바로 열 수 있어요.` : null,
-    notice: user === null ? '로그인 후 회차를 열 수 있어요.' : canPurchase ? '열기 버튼을 누를 때만 포인트를 사용해요.' : null,
-    error: purchaseError,
+      ? `포인트가 ${formatPoints(price - points)} 모자라요.${ad.canWatch ? ` 광고를 보면 ${adReward}를 받을 수 있어요.` : ''}` : null,
+    notice: user === null ? '로그인 후 회차를 열 수 있어요.' : canPurchase ? '열기 버튼을 누를 때만 포인트를 사용해요.'
+      : ad.offer && !ad.canWatch ? '오늘 받을 수 있는 광고 보상을 모두 받았어요.' : null,
+    error: purchaseError ?? (ad.error ? getErrorMessage(ad.error) : null),
     buttonLabel: purchasing ? '여는 중…' : user === null ? '로그인하기'
-      : canPurchase ? `${formatPoints(price)}로 ${episodeNumber}화 열기` : '포인트 충전하기',
+      : canPurchase ? `${formatPoints(price)}로 ${episodeNumber}화 열기`
+        : adRewardBusyLabel(ad) ?? (adLoading ? '불러오는 중…' : ad.canWatch ? `광고 보고 ${adReward} 받기` : '포인트 확인하기'),
   };
   const latestDisplay = useRef(liveDisplay);
   if (!closing.current && episode !== null) latestDisplay.current = liveDisplay;
@@ -176,7 +183,11 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     animation.current.start(() => undefined);
   };
 
-  const close = () => beginClose({ kind: 'dismiss' });
+  const close = () => {
+    // The development ad simulation can be closed early (no reward); a real ad flow finishes first.
+    if (ad.phase === 'watching' && ad.simulated) ad.cancel();
+    else if (!adBusy) beginClose({ kind: 'dismiss' });
+  };
 
   const purchase = async () => {
     if (!canPurchase || !user || !episode || inFlight.current || closing.current) return;
@@ -210,6 +221,7 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     // 창을 연 Enter가 그대로 포인트를 쓰지 않게, 창이 열린 직후의 키보드 입력은 버린다.
     if (isKeyboardPress(event) && Date.now() - openedAt.current < KEYBOARD_PRESS_GUARD_MS) return;
     if (canPurchase) void purchase();
+    else if (ad.canWatch) void ad.watch();
     else beginClose({ kind: 'charge' });
   };
 
@@ -219,7 +231,7 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
       onRequestClose={close} statusBarTranslucent>
       <Animated.View style={[styles.backdrop, { opacity }]}>
         <View style={styles.dialog} accessibilityRole="alert" accessibilityLabel={display.title}>
-          <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="닫기" disabled={purchasing || isClosing} onPress={close}>
+          <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="닫기" disabled={purchasing || (adBusy && !(ad.phase === 'watching' && ad.simulated)) || isClosing} onPress={close}>
             <Icon name="x" size={20} color={colors.muted} />
           </Pressable>
           <Peeka slot={display.canOpen ? 'loading' : 'locked'} size={88} />
@@ -246,7 +258,7 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
             <AppText weight="medium" style={styles.warningText}>{display.warning}</AppText>
           </View> : null}
           {display.error ? <AppText accessibilityRole="alert" style={styles.error}>{display.error}</AppText> : null}
-          <Button label={display.buttonLabel} disabled={purchasing || isClosing} onPress={pressPrimary} style={styles.primary} />
+          <Button label={display.buttonLabel} disabled={purchasing || adBusy || adLoading || isClosing} onPress={pressPrimary} style={styles.primary} />
           <View style={styles.fineprint}>
             {display.notice ? <AppText style={styles.notice}>{display.notice}</AppText> : null}
             <AppText style={styles.notice}>한 번 연 회차는 다시 볼 때 무료예요.</AppText>

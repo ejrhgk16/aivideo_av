@@ -109,3 +109,52 @@ export class OnboardingAlreadyCompletedException extends BaseException {
     super(ErrorCodeEnum.OnboardingAlreadyCompleted, 'OnboardingAlreadyCompleted', HttpStatus.CONFLICT);
   }
 }
+
+export class AdRewardOfferNotFoundException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.AdRewardOfferNotFound, 'AdRewardOfferNotFound', HttpStatus.NOT_FOUND);
+  }
+}
+
+export class AdRewardDailyLimitExceededException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.AdRewardDailyLimitExceeded, 'AdRewardDailyLimitExceeded', HttpStatus.CONFLICT);
+  }
+}
+
+export class AdRewardClaimNotFoundException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.AdRewardClaimNotFound, 'AdRewardClaimNotFound', HttpStatus.NOT_FOUND);
+  }
+}
+
+export class AdRewardClaimExpiredException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.AdRewardClaimExpired, 'AdRewardClaimExpired', HttpStatus.CONFLICT);
+  }
+}
+
+export class AdRewardClaimRejectedException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.AdRewardClaimRejected, 'AdRewardClaimRejected', HttpStatus.CONFLICT);
+  }
+}
+
+export class AdRewardNotVerifiedException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.AdRewardNotVerified, 'AdRewardNotVerified', HttpStatus.CONFLICT);
+  }
+}
+
+export class AdRewardSsvInvalidSignatureException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.AdRewardSsvInvalidSignature, 'AdRewardSsvInvalidSignature', HttpStatus.BAD_REQUEST);
+  }
+}
+
+/** `reason` is for server logs only; the response body keeps the common five fields. */
+export class AdRewardSsvRejectedException extends BaseException {
+  constructor(readonly reason: string) {
+    super(ErrorCodeEnum.AdRewardSsvRejected, 'AdRewardSsvRejected', HttpStatus.CONFLICT);
+  }
+}

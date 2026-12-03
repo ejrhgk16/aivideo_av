@@ -17,6 +17,7 @@ import { createWatchProgressTracker, saveWatchProgress } from '@/features/playba
 import { useUser } from '@/features/user/UserProvider';
 import { removeSavedVideo, saveVideo } from '@/features/playback/savedVideos';
 import { useEpisodeSubtitles } from '@/features/playback/useEpisodeSubtitles';
+import { adRewardBusyLabel, useAdReward } from '@/features/economy/useAdReward';
 
 type LoadState = 'loading' | 'loaded' | 'not-found' | 'error';
 type Props = { id: string; dramaId?: string };
@@ -309,16 +310,22 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
     player.play();
   };
   const nextLocked = nextEpisode !== null && nextEpisode.pricePoints > 0 && !nextEpisode.isUnlocked;
-  // TODO(backend): 광고 보상 API가 생기면 포인트가 모자랄 때의 주 버튼을 "광고 보고 10P 받기"로 바꾼다.
   const needsCharge = nextLocked && user !== null && points !== null && points < nextEpisode.pricePoints;
+  // 포인트가 모자라면 끝 카드에서 바로 광고를 보고 포인트를 받는다. 광고를 쓸 수 없으면 포인트 화면으로 보낸다.
+  const ad = useAdReward(ended && needsCharge);
+  const adBusy = ad.phase !== 'idle';
   const openNext = () => {
     if (needsCharge) {
       player.pause();
-      router.push('/points');
+      if (ad.canWatch) void ad.watch();
+      else router.push('/points');
       return;
     }
     selectEpisode(nextEpisode);
   };
+  const chargeLabel = adRewardBusyLabel(ad)
+    ?? (ad.available && ad.status === 'loading' ? '불러오는 중…'
+      : ad.canWatch && ad.offer ? `광고 보고 ${formatPoints(ad.offer.rewardPoints)} 받기` : '포인트 확인하기');
   const isLastEpisode = currentIndex >= 0 && nextEpisode === null;
   const endNote = nextEpisode
     ? `${playback.episodeNumber}화가 끝났어요. 다음은 ${nextEpisode.episodeNumber}화${episodeName(nextEpisode)}.`
@@ -402,10 +409,12 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
               </AppText> : null}
               {/* TODO(backend): 엿보기 재생이 생기면 잠긴 다음 화에 "3초 엿보기" 보조 버튼을 덧붙인다. */}
               <Button
-                label={!nextLocked ? `${nextEpisode.episodeNumber}화 보기` : needsCharge ? '포인트 충전하기' : `${formatPoints(nextEpisode.pricePoints)}로 ${nextEpisode.episodeNumber}화 열기`}
+                label={!nextLocked ? `${nextEpisode.episodeNumber}화 보기` : needsCharge ? chargeLabel : `${formatPoints(nextEpisode.pricePoints)}로 ${nextEpisode.episodeNumber}화 열기`}
+                disabled={needsCharge && (adBusy || (ad.available && ad.status === 'loading'))}
                 onPress={openNext}
                 style={styles.endPrimary}
               />
+              {needsCharge && ad.error ? <AppText accessibilityRole="alert" style={styles.endLine}>{getErrorMessage(ad.error)}</AppText> : null}
             </> : <>
               {isLastEpisode ? <AppText weight="bold" accessibilityRole="header" style={styles.endTitle}>마지막 화까지 다 봤어요</AppText> : null}
               {/* TODO(backend): 순위 데이터가 생기면 아직 시작하지 않은 작품 하나를 "다음으로 볼 작품"으로 제안한다. */}

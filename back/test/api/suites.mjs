@@ -6,6 +6,7 @@ export const suites = [
   { id: 'programming', collection: 'programming.postman_collection.json', contentMode: 'shared' },
   { id: 'playback', collection: 'playback.postman_collection.json', contentMode: 'shared' },
   { id: 'economy', collection: 'economy.postman_collection.json', contentMode: 'shared' },
+  { id: 'ad-rewards', collection: 'ad-rewards.postman_collection.json', contentMode: 'shared' },
   { id: 'watch-progress', collection: 'watch-progress.postman_collection.json', contentMode: 'shared' },
   { id: 'saved-videos', collection: 'saved-videos.postman_collection.json', contentMode: 'exclusive' },
   { id: 'watch-history', collection: 'watch-history.postman_collection.json', contentMode: 'exclusive' },

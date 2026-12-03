@@ -22,6 +22,8 @@ admin (Next.js) ── SQL ──> shared MySQL <── back (schema owner)
 | `src/features/auth/socialLogin.ts` | Social login API calls, PKCE generation, and callback state check. |
 | `src/features/auth/socialLoginFlow.ts`, `socialLoginFlow.web.ts` | Platform login flow: native `expo-web-browser` auth session via the API bounce; web full-page redirect with the pending attempt in sessionStorage. |
 | `src/features/auth/onboarding.ts` | First-use setup API call and the terms versions shown on screen. |
+| `src/features/economy/adRewards.ts`, `useAdReward.ts` | Balance and rewarded-ad API calls; the hook runs claim start → ad → completion (retrying while the server waits for AdMob SSV) and writes the new balance to `UserProvider`. Used by the points screen, the unlock dialog, and the episode end card. |
+| `src/features/economy/adRewardPlayer.ts`, `adRewardPlayer.native.ts` | `AdRewardPlayer` abstraction: Google Mobile Ads rewarded ad with SSV options in native builds, a development-only 5-second simulation on web/Expo Go, none in production web. |
 | `src/features/drama/resumePoint.ts` | Pure start/resume rule shared by the home hero, the 빼꼼 feed, and the preview player: which episode the primary button opens and its label ("1화 무료로 보기", "8화 이어보기", "9화 보기", "24화 다시 보기"). |
 | `src/screens/AuthLoginScreen.tsx`, `AuthCallbackScreen.tsx`, `AuthOnboardingScreen.tsx` | Google/Kakao/Naver login, the web provider return point (`/auth/callback`), and first-use terms/birth-date setup saved through the API. Login and callback always use the dark poster backdrop (`AuthBackdrop` in `components/authUi.tsx`); the login backdrop shows posters from the first catalog page and stays usable when that request fails. |
 | `assets/` | Static images, icons, fonts, and licenses. |
@@ -47,6 +49,9 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/identity/socialLoginService.ts`, `socialLoginController.ts` | Signed state, social account upsert (`user_social_accounts`, one account per provider), token issue via `TokenService`, native callback bounce, development mock consent page. |
 | `src/identity/onboardingService.ts`, `onboardingController.ts` | First-use setup: required terms versions (`user_terms_agreements`) and birth date on `users`. |
 | `src/playback/` | Playback access, saved videos, watch progress, and history. |
+| `src/economy/pointService.ts`, `pointController.ts` | Balance (`GET /me/points`), point ledger history, and single episode purchase under a wallet row lock. |
+| `src/economy/adRewardService.ts`, `adRewardController.ts` | Rewarded-ad offers, claim start, client completion, and the public AdMob SSV callback. Grants (`AD_REWARD` ledger, wallet, claim `COMPLETED`) happen in one transaction under the wallet lock; `decideCompletion` is the pure rule. |
+| `src/economy/adRewardVerifier.ts` | Who may confirm an ad view (`AD_REWARD_PROVIDER`): AdMob SSV signature verification with cached Google keys, or the development-only verifier that lets client completion grant. |
 | `src/common/entities/` | Shared persistence base entities. |
 | `src/common/error/` | Shared errors and application-wide HTTP exception mapping. |
 | `src/common/pagination/` | Page parsing, offset/lookahead, and page responses; domains own sizes and queries. |

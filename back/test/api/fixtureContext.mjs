@@ -13,6 +13,7 @@ const USER_STATE_TABLES = [
   ['episode_entitlements', 'user_id'],
   ['user_saved_videos', 'user_id'],
   ['user_watch_progress', 'user_id'],
+  ['ad_reward_claims', 'user_id'],
   ['point_transactions', 'wallet_user_id'],
   ['wallets', 'user_id'],
 ];

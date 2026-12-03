@@ -1,10 +1,22 @@
 # 포인트 API
 
+## 잔액 조회
+
+### `GET /me/points`
+
+현재 로그인 사용자의 지갑 잔액을 반환한다. Access JWT가 필요하며 사용자는 JWT payload로 정한다. 응답은 `Cache-Control: no-store`다.
+
+```json
+{ "availablePoints": 120 }
+```
+
+지갑 행이 없는 사용자는 `0`이다. 누락되거나 잘못된 Access JWT는 401 `AUTH_INVALID_TOKEN`, JWT의 사용자가 없으면 404 `POINT_USER_NOT_FOUND`다. 앱은 포인트 화면에 들어올 때 이 값으로 `UserProvider`의 포인트를 갱신한다. 광고 보상은 [광고 보상 API](./ad-rewards.md)를 따른다.
+
 ## 포인트 이용 내역
 
 ### `GET /me/points/transactions?page=1`
 
-현재 로그인 사용자의 전체 포인트 거래 원장을 최신순으로 조회한다. 결제 충전, 광고 보상, 회차 구매, 관리자 조정, 환불을 모두 포함하며 아직 실제 충전·광고 보상·환불 처리 API가 구현되었다는 의미는 아니다.
+현재 로그인 사용자의 전체 포인트 거래 원장을 최신순으로 조회한다. 결제 충전, 광고 보상, 회차 구매, 관리자 조정, 환불을 모두 포함한다. 광고 보상(`AD_REWARD`)은 [광고 보상 API](./ad-rewards.md)로 생기며, 충전·환불 처리 API는 아직 없다.
 
 #### 인증과 query
 
@@ -37,7 +49,7 @@ Access JWT가 필요하다. 사용자와 페이지 소유자는 검증된 JWT에
 
 - 회차 구매 POST는 모든 실행 환경(`NODE_ENV`와 무관)에서 사용할 수 있다. 개발 환경 전용 제한은 없다.
 - `Authorization: Bearer <accessToken>`이 필요하고, 검증된 JWT payload의 사용자 UUID로 처리한다. 요청 경로·본문·query에서 사용자 UUID를 받지 않는다.
-- 포인트 지급 API `POST /me/points/increase`는 제거했으며 요청 시 404 `HTTP_NOT_FOUND`다. 포인트 지급·조정은 관리자 도구나 DB 작업으로 하며 사용자 API로 제공하지 않는다. 기존 `POST /users/:userUuid/points/increase`와 `POST /users/:userUuid/episodes/:episodeUuid/purchaseSingle` 경로도 제거되어 404다.
+- 포인트 지급 API `POST /me/points/increase`는 제거했으며 요청 시 404 `HTTP_NOT_FOUND`다. 사용자에게 포인트를 주는 경로는 검증된 [광고 보상](./ad-rewards.md)뿐이고, 그 밖의 지급·조정은 관리자 도구나 DB 작업으로 한다. 기존 `POST /users/:userUuid/points/increase`와 `POST /users/:userUuid/episodes/:episodeUuid/purchaseSingle` 경로도 제거되어 404다.
 - 경로 값의 UUID 형식을 별도로 검사하지 않고 DB에서 조회한다. 조회되는 리소스가 없으면 404를 반환한다. 숫자 ID는 응답에 노출하지 않는다.
 - 성공 요청은 envelope 없이 JSON 응답을 반환한다. 업무 오류는 아래 공통 필드의 포인트 커스텀 오류 형식으로 반환한다.
 
