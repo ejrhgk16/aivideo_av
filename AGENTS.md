@@ -1,95 +1,53 @@
-트레이드오프: 본 지침은 속도보다 신중함에 우선순위를 둔다. 사소한 작업은 상황에 맞게 판단한다.
+# 프로젝트 작업 지침
 
-### 1. 구현 전 사고 (Think Before Coding)
-가정하지 않는다. 모호함을 숨기지 않는다. 트레이드오프를 명확히 밝힌다.
+프로젝트 행동 지침은 이 파일에서만 관리한다. 하위 프로젝트의 AGENTS.md는 만들지 않는다. 스킬 패키지 내부 지침은 해당 패키지 범위에서 유지한다.
 
-구현을 시작하기 전 다음을 준수한다:
+## 작업 원칙
 
-- 자신의 가정을 명시적으로 기술한다. 불확실한 경우 질문한다.
-
-- 해석의 여지가 여러 가지라면 임의로 선택하지 말고 대안들을 제시한다.
-
-- 더 간단한 접근 방식이 있다면 제안한다. 정당한 사유가 있다면 사용자의 요청에 반대 의견을 제시한다.
-
-- 불분명한 부분이 있다면 작업을 중단한다. 혼란스러운 부분을 구체적으로 언급하며 질문한다.
-
-### 2. 단순성 우선 (Simplicity First)
-- 문제를 해결하는 최소한의 코드만 작성한다. 추측에 기반한 코드는 배제한다.
-
-- 요청되지 않은 기능은 추가하지 않는다.
-
-- 일회성 코드를 위해 추상화 계층을 만들지 않는다.
-
-- 요청되지 않은 유연성이나 설정 가능성을 고려하지 않는다.
-
-- 발생 불가능한 시나리오에 대한 예외 처리를 하지 않는다.
-
-- 200줄의 코드를 50줄로 줄일 수 있다면 코드를 다시 작성한다.
-
-- "시니어 엔지니어가 보기에 이 코드가 지나치게 복잡한가?"라고 자문한다. 그렇다면 단순화한다.
-
-### 3. 정밀한 수정 (Surgical Changes)
-필요한 부분만 수정한다. 본인이 만든 코드의 뒷정리만 수행한다.
-
-기존 코드를 편집할 때 다음을 준수한다:
-
-- 인접한 코드, 주석, 포맷을 임의로 개선하지 않는다.
-- 망가지지 않은 부분을 리팩토링하지 않는다.
-- 본인의 스타일과 다르더라도 기존 스타일을 따른다.
-- 작업과 무관한 데드 코드를 발견하면 보고하되 직접 삭제하지 않는다.
-
-수정으로 인해 사용되지 않게 된 요소가 발생할 경우:
-
-- 본인의 수정으로 인해 불필요해진 임포트, 변수, 함수는 제거한다.
-- 기존에 존재하던 데드 코드는 요청이 없는 한 그대로 둔다.
-- 테스트 기준: 변경된 모든 라인은 사용자의 요청사항과 직접적으로 연결되어야 한다.
-
-### 4. 목표 중심 실행 (Goal-Driven Execution)
-성공 기준을 정의한다. 검증될 때까지 반복한다.
-작업을 검증 가능한 목표로 변환한다:
-
-- "유효성 검사 추가" → "잘못된 입력에 대한 테스트 작성 후 통과 확인"
-- "버그 수정" → "버그를 재현하는 테스트 작성 후 통과 확인"
-- "X 리팩토링" → "리팩토링 전후의 테스트 통과 확인"
-
-다단계 작업의 경우 간략한 계획을 수립한다:
-
-1. [단계] → 검증: [확인 사항]
-2. [단계] → 검증: [확인 사항]
-3. [단계] → 검증: [확인 사항]
-성공 기준이 명확해야 독립적인 작업이 가능하다. "작동하게 만들기"와 같은 모호한 기준은 불필요한 재질의를 야기한다.
-
-지침 작동 확인: Diff 내 불필요한 변경 감소, 복잡성으로 인한 재작성 빈도 감소, 구현 전 질문을 통한 명확한 의사결정 증대.
+- 요구사항·외부 계약·데이터 손실·검증 기준에 영향을 주는 불확실성은 질문한다. 기존 패턴으로 판단 가능한 구현 선택은 가정을 명시하고 진행한다.
+- 더 간단한 접근이나 중요한 트레이드오프가 있으면 설명한다. 요청을 해결하는 최소한의 코드만 작성하고, 요청되지 않은 기능·추상화·설정은 추가하지 않는다.
+- 같은 요구사항을 더 적은 개념과 분기로 명확하게 표현할 수 있으면 단순화한다.
+- 기존 스타일을 따르고 필요한 부분만 수정한다. 무관한 코드·주석·포맷·기존 데드 코드는 변경하지 않는다. 자신의 수정으로 불필요해진 요소만 제거한다.
+- 다단계 작업은 단계별 성공 기준과 검증 방법을 먼저 정한다. 버그 수정은 재현 검사와 수정 후 통과를, 리팩토링은 기존 동작 보존을 확인한다.
 
 ## Windows Shell Policy
-- DO NOT attempt inline multi-line PowerShell strings or complex nested quotes.
-- ALWAYS write complex scripts into a temporary .ps1 file (using UTF-8 encoding) and execute via `powershell -ExecutionPolicy Bypass -File <script.ps1>`.
+
+- 복잡한 PowerShell은 인라인 문자열·중첩 인용 대신 UTF-8 임시 .ps1 파일로 작성하고 `powershell -ExecutionPolicy Bypass -File <script.ps1>`로 실행한다.
+- `rg ... 폴더 -g '*.확장자'`를 사용한다. `폴더/*.확장자`를 경로로 넘기지 않는다.
+- `rg` 종료 코드 1은 정상적인 검색 결과 없음으로 보고하며 실제 오류와 구분한다.
 
 ## 프로젝트 환경
 
-- Node.js: 24.7.0
-- npm: 11.5.1
-- `front/`: Expo Router가 적용된 Expo 57 기반 React Native 0.86.3, React 19, TypeScript 6
-- `back/`: NestJS 12, TypeScript 6, Vitest 4
-- 프론트엔드와 백엔드는 각각 독립된 `package.json`과 lockfile을 관리한다.
-- 비밀 값은 `.env`에 두며 저장소에 커밋하지 않는다.
+- 개발 서버는 기존 프론트 `http://localhost:8081`, 백엔드 `http://localhost:3000`을 사용한다. 서버가 없으면 검증 실패로 보고하며 자동 실행하거나 다른 포트로 우회하지 않는다.
+- 서버 실행은 사용자에게 안내한다: 프론트 `npm --prefix front run start -- --port 8081`, 백엔드 `npm --prefix back run start:dev`.
+- Node.js 24.7.0, npm 11.5.1. 프론트는 Expo·React Native·React·TypeScript, 백엔드는 NestJS·TypeScript·Vitest를 사용한다. 정확한 패키지 버전은 각 package.json과 lockfile을 기준으로 한다.
+- 프론트 테스트는 Jest·jest-expo를 사용하며 화면·컴포넌트·훅은 React Native Testing Library로 검사한다. 사용하는 Expo API는 설치된 SDK 버전의 공식 문서에서 확인한다.
+- 비밀 값은 각 프로젝트의 환경 파일에서 관리하고 커밋하지 않는다. 개발·운영 파일 선택은 해당 README를 따른다.
 
-## _docs 폴더 구조
+## 문서와 DB
 
-- `_docs/ARCHITECTURE.md` -- 시스템 아키텍처와 레이어 구조
-- `_docs/plans/` -- plan 정의, task 지시, 실행 상태
+- 설치·실행·검증·운영은 [front/README.md](front/README.md)와 [back/README.md](back/README.md)에 모은다. 하위 폴더에 같은 안내나 별도 행동 지침을 만들지 않는다. 기술 계약은 아래 담당 문서에 기록한다.
+- 구조·파일 책임을 변경하기 전 [ARCHITECTURE.md](_docs/ARCHITECTURE.md)의 관련 부분을 확인하고 변경 시 함께 갱신한다.
+- 프론트 상태 소유권·세션 저장 위치는 [전역 상태](front/README.md#전역-상태)를 기준으로 하며 변경 시 해당 섹션을 갱신한다.
+- REST endpoint 변경 시 같은 작업에서 [API 문서](_docs/api/README.md)의 경로·요청·응답·인증·노출 규칙을 맞춘다. 공통 규칙 변경은 [conventions.md](_docs/api/00-overview/conventions.md)에 반영한다.
+- 테이블·도메인 정의는 [_docs/AI_DRAMA_data_model/](_docs/AI_DRAMA_data_model/)을 따른다.
+- 애플리케이션 DB 작업은 TypeORM QueryBuilder를 기본으로 한다. 표현하기 어려워 raw SQL을 쓸 때는 코드에 이유를 짧게 명시한다.
 
-## 프로젝트 구조 규칙
+## 테스트
 
-- `front/src/app/` — 사용자가 담당하는 Expo Router route와 네비게이터 설정.
-- `front/src/screens/`, `front/src/components/`, `front/src/theme/` — 퍼블리셔가 담당하는 화면 UI, 재사용 UI, 디자인 토큰.
-- `front/assets/` — 퍼블리셔가 담당하는 앱 아이콘, 이미지, 폰트 등 정적 리소스. 화면 이미지와 아이콘은 각각 `assets/images/`, `assets/icons/`에 둔다.
-- `front/src/features/` — 사용자가 담당하는 기능별 상태, endpoint, 타입. 기능별 API는 해당 기능 폴더에 둔다.
-- `front/src/services/` — 사용자가 담당하는 공통 HTTP client, 저장소, 환경 설정.
-- `front/src/utils/` — 사용자가 담당하는 순수 공용 함수. API 호출이나 업무 상태를 두지 않는다.
-- `back/src/` — NestJS 애플리케이션 코드. 기능별 module/controller/service를 이 영역에 둔다.
-- `back/src/**/*.spec.ts` — 백엔드 단위 테스트. `back/test/` — e2e 테스트.
-- `_docs/ARCHITECTURE.md` — 시스템 구조와 프론트-백엔드 경계 문서.
-- `_docs/plans/` — 작업 계획, 태스크 지시, 실행 상태 문서.
-- 모든 구조 변경은 `_docs/ARCHITECTURE.md`에 반영한다.
+| 대상 | 위치 |
+| --- | --- |
+| 프론트 | `front/tests/**/*.test.ts(x)` |
+| 백엔드 HTTP API | `back/test/api/**/*.postman_collection.json` |
+| 백엔드 내부 규칙·HTTP로 재현하기 어려운 경계 조건 | `back/test/unit/**/*.spec.ts` |
+| Harness | `tools/harness/**/*.test.mjs` |
 
+- 프론트 실행: [프론트 검증](front/README.md#검증). 작성 규약: [RNTL 스킬](.agents/skills/react-native-testing/SKILL.md) · [Jest 스킬](.agents/skills/javascript-typescript-jest/SKILL.md).
+- 백엔드 API 실행·fixture/lock·실패 판정: [백엔드 검증](back/README.md#검증). 실행 전에 기존 개발 서버의 변경 코드 반영을 확인한다.
+
+## Codex Harness
+
+- `$harness-plan`, `$harness`, `$finish-plan`은 명시적으로 호출할 때만 사용한다. 작업은 dev에서만 하며 branch/worktree를 만들지 않는다.
+- 계획 구조·테스트/소스 task 분리·읽기 범위·병렬 및 하위 위임 규칙은 [플랜 규칙](_docs/plans/README.md)과 해당 스킬을 따른다.
+- 실행 중에는 task의 files 범위에서 apply_patch로만 수정하며 shell 수정으로 hook을 우회하지 않는다. web-prototype/은 계획·수정·검증에서 제외한다.
+- 실행 중 task가 있으면 직접 commit/push·branch 조작을 하지 않는다. 완료 plan의 검증·commit/push는 `$finish-plan`의 `node tools/harness/cli.mjs finish`만 수행한다.

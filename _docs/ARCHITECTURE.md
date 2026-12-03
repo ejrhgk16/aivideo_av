@@ -1,35 +1,108 @@
 # Architecture
 
-## Overview
-
-이 저장소는 Expo 기반 React Native 클라이언트와 NestJS API 서버를 분리해 관리한다.
+Application structure, ownership, and dependency boundaries. Installation, execution, tests, and operations are maintained in the [frontend README](../front/README.md) and [backend README](../back/README.md).
 
 ```text
-front (React Native / Expo) ── HTTP API ──> back (NestJS)
+front (Expo / React Native) ── HTTP API ──> back (NestJS)
+admin (Next.js) ── SQL ──> shared MySQL <── back (schema owner)
 ```
 
-## Frontend
+## Frontend — `front/`
 
-- 위치: `front/`
-- 라우팅: Expo Router. `front/src/app/_layout.tsx`가 네이티브 Stack을 설정하고, 각 route 파일은 화면 UI를 렌더링한다.
-- 화면 UI: `front/src/screens/`; 재사용 UI: `front/src/components/`; 디자인 토큰: `front/src/theme/`.
-- 기능 로직: `front/src/features/<feature>/`. 기능별 endpoint, 상태 훅, 타입을 함께 둔다.
-- 공통 기반: `front/src/services/`에 HTTP client, 세션 저장소, 환경 설정을 둔다. `front/src/utils/`에는 순수 공용 함수만 둔다.
-- 정적 리소스: `front/assets/`. 화면 이미지와 아이콘은 각각 `assets/images/`, `assets/icons/`에 둔다.
-- 플랫폼 실행: Expo를 통해 Android, iOS, Web을 지원한다.
-- 서버 통신 코드는 화면 컴포넌트와 분리한다. API 계약이 변경되면 관련 문서와 백엔드 테스트를 함께 갱신한다.
+| Path | Responsibility |
+| --- | --- |
+| `src/app/` | Expo Router routes and navigators. |
+| `src/screens/` | Screen UI and local state. |
+| `src/components/` | Reusable UI components. |
+| `src/common/` | Shared HTTP, storage, environment, theme, and utilities. |
+| `src/common/theme/tokens.ts`, `theme.ts` | PEEKA design tokens (light cream / dark ink palettes, type sizes, spacing, radius) and the hooks (`useColors`, `createThemedStyles`, `useToggleColorScheme`) that pick the palette from the in-app choice or, by default, the device color scheme. Screens use these instead of hard-coded colors. |
+| `src/common/theme/ThemeProvider.tsx`, `src/common/storage/themePreferenceStorage*.ts` | Root owner of the light/dark choice and its persistence (native SecureStore, web localStorage). |
+| `src/features/` | Feature state, API calls, and response types in `*Responses.ts`. |
+| `src/features/auth/authAge.ts` | Pure KST birth-date validation and age calculation for the auth screens. |
+| `src/features/auth/socialLogin.ts` | Social login API calls, PKCE generation, and callback state check. |
+| `src/features/auth/socialLoginFlow.ts`, `socialLoginFlow.web.ts` | Platform login flow: native `expo-web-browser` auth session via the API bounce; web full-page redirect with the pending attempt in sessionStorage. |
+| `src/features/auth/onboarding.ts` | First-use setup API call and the terms versions shown on screen. |
+| `src/features/economy/adRewards.ts`, `useAdReward.ts` | Balance and rewarded-ad API calls; the hook runs claim start → ad → completion (retrying while the server waits for AdMob SSV) and writes the new balance to `UserProvider`. Used by the points screen, the unlock dialog, and the episode end card. |
+| `src/features/economy/adRewardPlayer.ts`, `adRewardPlayer.native.ts` | `AdRewardPlayer` abstraction: Google Mobile Ads rewarded ad with SSV options in native builds, a development-only 5-second simulation on web/Expo Go, none in production web. |
+| `src/features/analytics/` | Admin-metrics collection: `installId.ts` (random install UUID, SecureStore/localStorage via `common/storage/installIdStorage*.ts`), `analyticsQueue.ts` (app-wide in-memory batch queue for `POST /analytics/events`, 12s/background/playback-end flush, retry with backoff), `playbackAnalytics.ts` (pure per-session tracker: start, 10s progress, end, watched time, furthest contiguous reach). Wired only into `screens/playbackScreen_episode.tsx`. |
+| `src/features/drama/resumePoint.ts` | Pure start/resume rule shared by the home hero, the 빼꼼 feed, and the preview player: which episode the primary button opens and its label ("1화 무료로 보기", "8화 이어보기", "9화 보기", "24화 다시 보기"). |
+| `src/screens/AuthLoginScreen.tsx`, `AuthCallbackScreen.tsx`, `AuthOnboardingScreen.tsx` | Google/Kakao/Naver login, the web provider return point (`/auth/callback`), and first-use terms/birth-date setup saved through the API. Login and callback always use the dark poster backdrop (`AuthBackdrop` in `components/authUi.tsx`); the login backdrop shows posters from the first catalog page and stays usable when that request fails. |
+| `assets/` | Static images, icons, fonts, and licenses. |
+| `assets/images/peeka/` | PEEKA mascot images, one file per slot (`logo`, `strip`, `loading`, `loading-egg`, `empty`, `locked`), rendered through `Peeka` in `components/ui.tsx`. |
+| `assets/images/auth/` | Kakao, Naver, and Google brand logos for the login provider buttons (brand colors, not app tokens). |
+| `tests/` | Frontend test suites, shared setup, and test support. |
+| `scripts/test-front.cjs` | Frontend test entry point. |
+| `jest.config.cjs` | Jest/Expo test configuration. |
 
+Frontend state ownership is defined in the [frontend README](../front/README.md#전역-상태).
 
-## Backend
+## Backend — `back/`
 
-- 위치: `back/`
-- 애플리케이션 코드: `back/src/`
-- e2e 테스트: `back/test/`
-- NestJS의 module, controller, service 경계를 따른다.
-- 빌드 결과물은 `back/dist/`에 생성되며 저장소에 커밋하지 않는다.
+| Path | Responsibility |
+| --- | --- |
+| `src/{domain}/` | Domain modules, controllers, and services. |
+| `src/{domain}/entities/` | Domain TypeORM entities. |
+| `src/{domain}/*Responses.ts` | Public response types, separate from entities and query rows. |
+| `src/identity/` | User identity, JWT authentication, and login sessions. |
+| `src/identity/passwordHash.ts` | scrypt hash/verify for `users.password` (`scrypt$N$r$p$salt$hash`); `admin/src/lib/password.ts` repeats the verify half. |
+| `src/identity/loginAttemptLimiter.ts` | In-memory failed password login counter (IP + loginId, IP) behind `POST /auth/login` 429. |
+| `src/identity/socialProviders.ts` | Google/Kakao/Naver authorize URLs, code exchange and profile id lookup, provider mode (real keys, development mock, unavailable), redirect allow-list. |
+| `src/identity/socialLoginService.ts`, `socialLoginController.ts` | Signed state, social account upsert (`user_social_accounts`, one account per provider), token issue via `TokenService`, native callback bounce, development mock consent page. |
+| `src/identity/onboardingService.ts`, `onboardingController.ts` | First-use setup: required terms versions (`user_terms_agreements`) and birth date on `users`. |
+| `src/playback/` | Playback access, saved videos, watch progress, and history. |
+| `src/analytics/` | Admin-metrics collection. `playbackSessionService.ts` issues `playback_sessions` rows for the episode playback API (per-IP issue limit → `null`); `analyticsEventController.ts`/`analyticsEvents.ts`/`analyticsEventService.ts` validate, clock-correct, rate-limit, and apply `POST /analytics/events` to session rows; `dailyAggregation.ts` (pure view rules) and `analyticsDailyJob.ts` build `episode_daily_stats`/`episode_daily_reach` and delete 90-day-old raw rows under a MySQL named lock; `analyticsDaily.ts` is the CLI an external scheduler runs at 00:10 KST (no in-process timer). |
+| `src/common/http/clientIp.ts` | `TRUST_PROXY` → Express `trust proxy`, and the client IP used by in-memory rate limits. |
+| `src/economy/pointService.ts`, `pointController.ts` | Balance (`GET /me/points`), point ledger history, and single episode purchase under a wallet row lock. |
+| `src/economy/adRewardService.ts`, `adRewardController.ts` | Rewarded-ad offers, claim start, client completion, and the public AdMob SSV callback. Grants (`AD_REWARD` ledger, wallet, claim `COMPLETED`) happen in one transaction under the wallet lock; `decideCompletion` is the pure rule. |
+| `src/economy/adRewardVerifier.ts` | Who may confirm an ad view (`AD_REWARD_PROVIDER`): AdMob SSV signature verification with cached Google keys, or the development-only verifier that lets client completion grant. |
+| `src/common/entities/` | Shared persistence base entities. |
+| `src/common/error/` | Shared errors and application-wide HTTP exception mapping. |
+| `src/common/pagination/` | Page parsing, offset/lookahead, and page responses; domains own sizes and queries. |
+| `src/common/runtimeEnv.ts` | The only `NODE_ENV` interpretation: unset is production; development-only behavior needs an explicit `development`. |
+| `src/common/database/` | DB configuration, entity registry, CLI DataSource, migrations, development seed, and the plaintext password hashing command (`hashPasswords.ts`). |
+| `src/content/mediaStorage.ts` | Media storage-key construction. |
+| `scripts/developmentEnv.mjs` | Cross-platform npm script wrapper that defaults `NODE_ENV=development` for local dev/test commands. |
+| `test/api/` | Postman HTTP suites and owned fixture/lock support. |
+| `test/unit/` | Internal rules and boundaries that HTTP cannot reproduce safely. |
 
-## Documentation and Changes
+## Admin — `admin/`
 
-- 작업 계획은 `_docs/plans/`에 작성한다.
-- 디렉터리 구조나 프론트-백엔드 책임이 바뀌면 이 문서를 함께 수정한다.
-- 의존성과 환경변수는 각 앱의 `package.json`과 `.env.example`을 기준으로 관리한다.
+Operator web app (Next.js App Router). It reads and writes the same MySQL database as `back/` directly with `mysql2`, but does not own the schema; tables and migrations stay in `back/`. Setup and execution are in the [admin README](../admin/README.md).
+
+| Path | Responsibility |
+| --- | --- |
+| `src/app/` | App Router routes: login, project list, project/campaign dashboards, upload. |
+| `src/components/` | Shared admin UI, tables, and charts. |
+| `src/lib/db.ts` | MySQL connection pool. |
+| `src/lib/auth.ts`, `session.ts`, `password.ts` | Operator login against the hashed `users.password` and signed session cookie. |
+| `src/lib/catalog.ts` | Drama/episode catalog reads. |
+| `src/lib/upload.ts`, `uploadValidation.ts` | Validation and transactional insert of `SCHEDULED` dramas/episodes. |
+| `src/lib/metrics.ts`, `sampleMetrics.ts` | Metric math and generated sample metrics. The back analytics daily tables (`episode_daily_stats`, `episode_daily_reach`) exist since analytics phase 1 but the admin screens do not read them yet. |
+| `tests/` | Vitest unit tests. |
+
+## Documentation and tooling
+
+`auth-prototype/` preserves the `front/` source from `ai/app-auth` at commit `0f10df4c180a8b613cb4dd07d3d85d616e2d3ea7` as a standalone reference. It is separate from the active `front/` application; usage is documented in `front/README.md`.
+
+The active `front/` app owns the `/auth/login`, `/auth/callback`, and `/auth/onboarding` routes, with no separate signup entry. Provider buttons run the server-side authorization code flow; first login creates a member and opens first-use setup, which is saved with `POST /me/onboarding`. Without provider keys the development backend serves a mock consent page. The existing `/login` route remains the development auto-login entry point.
+
+| Path | Responsibility |
+| --- | --- |
+| `AGENTS.md` | Project-wide agent instructions. |
+| `_docs/api/` | REST contracts and shared API rules. |
+| `front/README.md` | Frontend environment, execution, and tests. |
+| `back/README.md` | Backend environment, execution, database operations, and tests. |
+| `_docs/AI_DRAMA_data_model/` | Table and domain definitions. |
+| `_docs/plans/` | Plan catalog, per-plan task state, and human-readable task instructions. |
+| `_docs/handoff/backend-todo.md` | Backend work the PEEKA screens left as placeholders, metric collection order, and open review items. |
+| `.agents/skills/` | Project workflow skills. |
+| `.codex/agents/` | Task and child agent definitions. |
+| `.codex/hooks.json`, `.codex/hooks/` | Hook registration and task/file/command/result guards. |
+| `tools/harness/` | Harness CLI and tooling tests. |
+
+## Boundaries
+
+- Frontend and backend own independent package.json/lockfiles and response types; neither imports the other's source.
+- `admin/` owns its own package.json/lockfile, imports no `front/` or `back/` source, and never creates or migrates tables.
+- `web-prototype/` is a preserved standalone reference, excluded from active app and Harness work.
+- Backend module direction for analytics: `content` imports `analytics` (`PlaybackSessionService`) to issue a session from the episode playback API; `analytics` imports only `identity` (optional JWT guard) and never imports `content` — it stores content ids, not entities. Daily aggregation runs outside the Nest app as a CLI.

@@ -1,0 +1,347 @@
+{
+  "version": 1,
+  "plans": [
+    {
+      "id": "plan-1-ai-drama-data-model-entities",
+      "directory": "plan-1-ai-drama-data-model-entities",
+      "title": "AI DRAMA TypeORM Entity 구조",
+      "status": "completed"
+    },
+    {
+      "id": "plan-2-database-connection-migrations",
+      "directory": "plan-2-database-connection-migrations",
+      "title": "MySQL 연결 및 TypeORM Migration",
+      "status": "completed"
+    },
+    {
+      "id": "plan-3-database-seed-data",
+      "directory": "plan-3-database-seed-data",
+      "title": "개발용 예시 데이터 시드",
+      "status": "completed"
+    },
+    {
+      "id": "plan-4-home-content-rest-api",
+      "directory": "plan-4-home-content-rest-api",
+      "title": "홈 콘텐츠 REST API",
+      "status": "completed"
+    },
+    {
+      "id": "plan-5-front-home-api-connection",
+      "directory": "plan-5-front-home-api-connection",
+      "title": "프론트 홈 API 연결",
+      "status": "completed"
+    },
+    {
+      "id": "plan-6-front-common-structure",
+      "directory": "plan-6-front-common-structure",
+      "title": "프론트 공용 코드 구조 정리",
+      "status": "completed"
+    },
+    {
+      "id": "plan-7-public-drama-detail-api",
+      "directory": "plan-7-public-drama-detail-api",
+      "title": "공개 작품 상세 REST API",
+      "status": "completed"
+    },
+    {
+      "id": "plan-8-content-media-model",
+      "directory": "plan-8-content-media-model",
+      "title": "콘텐츠 이미지·영상 미디어 모델 전환",
+      "status": "completed"
+    },
+    {
+      "id": "plan-9-home-collection-contract-and-daily-request",
+      "directory": "plan-9-home-collection-contract-and-daily-request",
+      "title": "홈 컬렉션 응답 정합화 및 데일리 요청·로그 추가",
+      "status": "completed"
+    },
+    {
+      "id": "plan-10-front-home-api-display",
+      "directory": "plan-10-front-home-api-display",
+      "title": "프론트 홈 API 데이터 화면 출력",
+      "status": "completed"
+    },
+    {
+      "id": "plan-11-front-home-multiple-genres",
+      "directory": "plan-11-front-home-multiple-genres",
+      "title": "프론트 홈 다중 장르·캠페인·가로 포스터 개선",
+      "status": "completed"
+    },
+    {
+      "id": "plan-12-remove-demo-dramas-unify-detail",
+      "directory": "plan-12-remove-demo-dramas-unify-detail",
+      "title": "임시 작품 제거와 API 상세 화면 통합",
+      "status": "completed"
+    },
+    {
+      "id": "plan-13-episode-playback-url",
+      "directory": "plan-13-episode-playback-url",
+      "title": "회차 본편 영상 URL 응답",
+      "status": "completed"
+    },
+    {
+      "id": "plan-14-episode-playback-single-query",
+      "directory": "plan-14-episode-playback-single-query",
+      "title": "회차 재생 정보 단일 조인 조회",
+      "status": "completed"
+    },
+    {
+      "id": "plan-15-front-episode-video-playback",
+      "directory": "plan-15-front-episode-video-playback",
+      "title": "프론트 회차 영상 재생",
+      "status": "completed"
+    },
+    {
+      "id": "plan-16-s3-video-playback-backend-naming",
+      "directory": "plan-16-s3-video-playback-backend-naming",
+      "title": "개발용 S3 영상·이미지 전환 및 백엔드 코드 파일명 정리",
+      "status": "completed"
+    },
+    {
+      "id": "plan-17-uuid-public-int-internal-keys",
+      "directory": "plan-17-uuid-public-int-internal-keys",
+      "title": "공개 UUID 유지와 내부 정수 기본키 전환",
+      "status": "completed"
+    },
+    {
+      "id": "plan-18-development-s3-access-key-docs",
+      "directory": "plan-18-development-s3-access-key-docs",
+      "title": "개발용 S3 access key 설정 문서화",
+      "status": "completed"
+    },
+    {
+      "id": "plan-19-fullscreen-episode-playback",
+      "directory": "plan-19-fullscreen-episode-playback",
+      "title": "회차 영상 전체 화면 재생과 통합 터치 컨트롤",
+      "status": "completed"
+    },
+    {
+      "id": "plan-20-episode-playback-progress",
+      "directory": "plan-20-episode-playback-progress",
+      "title": "회차 재생 시간 표시와 탐색 복구",
+      "status": "completed"
+    },
+    {
+      "id": "plan-21-front-account-points-screens",
+      "directory": "plan-21-front-account-points-screens",
+      "title": "프론트 내 정보·포인트 화면 연결",
+      "status": "completed"
+    },
+    {
+      "id": "plan-22-front-recommend-playback-unlock-ui",
+      "directory": "plan-22-front-recommend-playback-unlock-ui",
+      "title": "프론트 추천·재생·회차 열기 UI 이식",
+      "status": "completed"
+    },
+    {
+      "id": "plan-23-drama-image-dedupe-preview-playback",
+      "directory": "plan-23-drama-image-dedupe-preview-playback",
+      "title": "드라마 이미지 중복 필드 제거와 프리뷰 재생",
+      "status": "completed"
+    },
+    {
+      "id": "plan-24-recommendation-preview-playback",
+      "directory": "plan-24-recommendation-preview-playback",
+      "title": "추천 피드 프리뷰 영상 재생",
+      "status": "completed"
+    },
+    {
+      "id": "plan-25-admin-seed-point-adjustment",
+      "directory": "plan-25-admin-seed-point-adjustment",
+      "title": "admin 사용자 최초 100포인트 시드와 포인트 지급·회차 단건 구매 API",
+      "status": "completed"
+    },
+    {
+      "id": "plan-26-front-global-data",
+      "directory": "plan-26-front-global-data",
+      "title": "Context 기반 프론트 전역 사용자·포인트·재생 설정 구성",
+      "status": "completed"
+    },
+    {
+      "id": "plan-27-front-episode-purchase",
+      "directory": "plan-27-front-episode-purchase",
+      "title": "공통 회차 팝업 구매 API 연결과 구매 후 재생",
+      "status": "completed"
+    },
+    {
+      "id": "plan-28-episode-dialog-dismissal",
+      "directory": "plan-28-episode-dialog-dismissal",
+      "title": "회차 팝업 닫힘 표시 유지와 완료 후 재생 이동",
+      "status": "completed"
+    },
+    {
+      "id": "plan-29-drama-episode-entitlements",
+      "directory": "plan-29-drama-episode-entitlements",
+      "title": "드라마 상세 회차 권한 JOIN 및 DB 정렬",
+      "status": "completed"
+    },
+    {
+      "id": "plan-30-drama-detail-purchased-episodes",
+      "directory": "plan-30-drama-detail-purchased-episodes",
+      "title": "드라마 상세 무료·구매 회차 표시와 재생 분기",
+      "status": "completed"
+    },
+    {
+      "id": "plan-31-drama-detail-watch-progress",
+      "directory": "plan-31-drama-detail-watch-progress",
+      "title": "드라마 상세 시청기록 JOIN과 회차 색상 표시",
+      "status": "completed"
+    },
+    {
+      "id": "plan-32-episode-playback-entitlements",
+      "directory": "plan-32-episode-playback-entitlements",
+      "title": "회차 재생 사용자별 권한 검사와 커스텀 오류",
+      "status": "completed"
+    },
+    {
+      "id": "plan-33-jwt-auth-session",
+      "directory": "plan-33-jwt-auth-session",
+      "title": "JWT 발급·갱신·폐기와 프론트 세션 저장",
+      "status": "completed"
+    },
+    {
+      "id": "plan-34-jwt-api-client",
+      "directory": "plan-34-jwt-api-client",
+      "title": "JWT 공통 API 요청·오류 처리와 세션 만료 팝업",
+      "status": "completed"
+    },
+    {
+      "id": "plan-35-episode-watch-progress",
+      "directory": "plan-35-episode-watch-progress",
+      "title": "본편 재생 시작·2/3 도달 시청기록 저장과 중복 요청 방지",
+      "status": "completed"
+    },
+    {
+      "id": "plan-36-web-refresh-cookie",
+      "directory": "plan-36-web-refresh-cookie",
+      "title": "웹 Refresh HttpOnly 쿠키 저장과 새로고침 세션 복원",
+      "status": "completed"
+    },
+    {
+      "id": "plan-37-completed-episode-highlight",
+      "directory": "plan-37-completed-episode-highlight",
+      "title": "시청 완료 회차만 배경색 표시",
+      "status": "completed"
+    },
+    {
+      "id": "plan-38-recommendation-preview-buffer",
+      "directory": "plan-38-recommendation-preview-buffer",
+      "title": "추천 이전·현재·다음 영상 버퍼 준비와 플레이어 재사용",
+      "status": "completed"
+    },
+    {
+      "id": "plan-39-recommendation-sequential-video",
+      "directory": "plan-39-recommendation-sequential-video",
+      "title": "추천 한 작품씩 순차 이동과 준비된 영상 표지 생략",
+      "status": "completed"
+    },
+    {
+      "id": "plan-40-recommendation-swipe-input",
+      "directory": "plan-40-recommendation-swipe-input",
+      "title": "추천 웹·네이티브 단일 이동 처리와 드래그·휠 입력 분리",
+      "status": "completed"
+    },
+    {
+      "id": "plan-41-user-saved-videos",
+      "directory": "plan-41-user-saved-videos",
+      "title": "사용자 저장 본편·프리뷰 영상 모델 전환",
+      "status": "completed"
+    },
+    {
+      "id": "plan-42-user-saved-videos-api",
+      "directory": "plan-42-user-saved-videos-api",
+      "title": "JWT 사용자 영상 저장·저장 해제·30개 단위 조회 API",
+      "status": "completed"
+    },
+    {
+      "id": "plan-43-front-saved-videos",
+      "directory": "plan-43-front-saved-videos",
+      "title": "저장 영상 보관함·공통 저장 버튼과 사용자별 저장 여부 조회",
+      "status": "completed"
+    },
+    {
+      "id": "plan-44-scoped-parallel-tests",
+      "directory": "plan-44-scoped-parallel-tests",
+      "title": "기능별 테스트 선택·실행별 fixture 격리와 Harness 병렬 검증",
+      "status": "completed"
+    },
+    {
+      "id": "plan-45-saved-video-review-fixes",
+      "directory": "plan-45-saved-video-review-fixes",
+      "title": "저장 기능 리뷰 수정: 검색 복구·추천 정렬·fixture 정리",
+      "status": "completed"
+    },
+    {
+      "id": "plan-46-api-response-contracts",
+      "directory": "plan-46-api-response-contracts",
+      "title": "기존 성공 응답 보존과 오류·응답 타입 공통화",
+      "status": "completed"
+    },
+    {
+      "id": "plan-47-screen-local-saved-videos",
+      "directory": "plan-47-screen-local-saved-videos",
+      "title": "저장 상태 Provider 제거와 홈 분위기 미리보기 연결",
+      "status": "completed"
+    },
+    {
+      "id": "plan-48-common-pagination",
+      "directory": "plan-48-common-pagination",
+      "title": "백엔드 페이징 공통화와 기존 저장 영상 적용",
+      "status": "completed"
+    },
+    {
+      "id": "plan-49-video-watch-progress",
+      "directory": "plan-49-video-watch-progress",
+      "title": "시청 기록 사용자·영상 키 전환과 요청·조회 API 정합화",
+      "status": "completed"
+    },
+    {
+      "id": "plan-50-watch-history-library",
+      "directory": "plan-50-watch-history-library",
+      "title": "보관함 시청기록 페이징 조회와 추천·미리보기 기록 저장",
+      "status": "completed"
+    },
+    {
+      "id": "plan-51-point-history",
+      "directory": "plan-51-point-history",
+      "title": "포인트 전체 이용 내역 조회 API와 프론트 연결",
+      "status": "completed"
+    },
+    {
+      "id": "plan-52-front-rntl-tests",
+      "directory": "plan-52-front-rntl-tests",
+      "title": "프론트 Jest·React Native Testing Library 전체 전환과 테스트 규약",
+      "status": "completed"
+    },
+    {
+      "id": "plan-53-drama-catalog-pagination",
+      "directory": "plan-53-drama-catalog-pagination",
+      "title": "드라마 목록 공통 페이징과 프론트 연결",
+      "status": "completed"
+    },
+    {
+      "id": "plan-54-points-demo-design",
+      "directory": "plan-54-points-demo-design",
+      "title": "포인트 화면·내 정보 카드 디자인과 가상 체험 및 보관함 스크롤바 정리",
+      "status": "completed"
+    },
+    {
+      "id": "plan-55-subtitle-playback",
+      "directory": "plan-55-subtitle-playback",
+      "title": "본편 다국어 자막 API와 언어 선택 재생 구현",
+      "status": "completed"
+    },
+    {
+      "id": "plan-56-front-auth-prototype",
+      "directory": "plan-56-front-auth-prototype",
+      "title": "구글·카카오·네이버 로그인 및 회원가입 화면 시안 연결",
+      "status": "completed"
+    },
+    {
+      "id": "plan-57-front-loading-detail-transition",
+      "directory": "plan-57-front-loading-detail-transition",
+      "title": "프론트 원형 로딩 통일과 드라마 상세 슬라이드 전환",
+      "status": "completed"
+    }
+  ]
+}

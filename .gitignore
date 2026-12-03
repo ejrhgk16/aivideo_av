@@ -27,7 +27,6 @@ ios/build/
 # Environment files
 .env
 .env.*
-!.env.example
 
 # Logs and reports
 *.log
@@ -57,3 +56,10 @@ desktop.ini
 *.temp
 tmp/
 temp/
+
+# Local project files
+/reset-aivideo-mysql.bat
+/_docs/AI_DRAMA_데이터모델_테이블정의.md
+/_docs/AI_DRAMA_data_model/
+/_docs/AI_DRAMA_UIUX_화면설계서_슬라이드.pdf
+/front/media/
