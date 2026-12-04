@@ -31,4 +31,17 @@ export class AdRewardOfferChange extends AuditedEntity {
 
   @Column({ name: 'is_active', type: 'tinyint', width: 1 })
   isActive!: boolean;
+
+  /** Ad unit before/after the edit. NULL on rows written before AddAdUnitChangesAndGuardianConsentChanges20261208000000. */
+  @Column({ name: 'previous_ad_unit_id_android', type: 'varchar', length: 100, nullable: true })
+  previousAdUnitIdAndroid!: string | null;
+
+  @Column({ name: 'ad_unit_id_android', type: 'varchar', length: 100, nullable: true })
+  adUnitIdAndroid!: string | null;
+
+  @Column({ name: 'previous_ad_unit_id_ios', type: 'varchar', length: 100, nullable: true })
+  previousAdUnitIdIos!: string | null;
+
+  @Column({ name: 'ad_unit_id_ios', type: 'varchar', length: 100, nullable: true })
+  adUnitIdIos!: string | null;
 }

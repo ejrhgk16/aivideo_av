@@ -57,7 +57,8 @@ Frontend state ownership is defined in the [frontend README](../front/README.md#
 | `src/economy/pointService.ts`, `pointController.ts` | Balance (`GET /me/points`), point ledger history, and single episode purchase under a wallet row lock. |
 | `src/economy/adRewardService.ts`, `adRewardController.ts` | Rewarded-ad offers, claim start, client completion, and the public AdMob SSV callback. Grants (`AD_REWARD` ledger, wallet, claim `COMPLETED`) happen in one transaction under the wallet lock; `decideCompletion` is the pure rule. |
 | `src/economy/adRewardVerifier.ts` | Who may confirm an ad view (`AD_REWARD_PROVIDER`): AdMob SSV signature verification with cached Google keys, or the development-only verifier that lets client completion grant. Rejects AdMob app ids in `ADMOB_REWARDED_AD_UNIT_IDS` at startup. |
-| `src/economy/entities/adRewardOfferChange.entity.ts` | Schema of `ad_reward_offer_changes`, the admin's append-only offer edit log (back owns the table; only admin writes it). Offers themselves are inserted by the `SeedAdRewardOffers` migration. |
+| `src/economy/entities/adRewardOfferChange.entity.ts` | Schema of `ad_reward_offer_changes`, the admin's append-only offer edit log including ad unit before/after (back owns the table; only admin writes it). Offers themselves are inserted by the `SeedAdRewardOffers` migration. |
+| `src/identity/entities/guardianConsentChange.entity.ts` | Schema of `guardian_consent_changes`, the append-only log of operator guardian consent decisions (who, when, from/to status, evidence note). Back owns the table; only admin writes it, in one transaction with the `users` consent columns (`back/README.md`). |
 | `src/common/entities/` | Shared persistence base entities. |
 | `src/common/error/` | Shared errors and application-wide HTTP exception mapping. |
 | `src/common/pagination/` | Page parsing, offset/lookahead, and page responses; domains own sizes and queries. |

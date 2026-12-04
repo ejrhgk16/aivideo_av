@@ -181,11 +181,14 @@ Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다.
     WHERE code = 'AD_REWARD_DEFAULT';
    SELECT code, reward_points, is_active, ad_unit_id_android, ad_unit_id_ios FROM ad_reward_offers;  -- 20P만 활성·단위 있음
    ```
-2. 보호자 동의 완료(`GRANTED`)는 API로 만들 수 없다. 실제 보호자 확인 절차를 거친 사용자만, 확인 기록을 남긴 뒤 운영자가 기록한다.
+2. 보호자 동의 완료(`GRANTED`)는 앱 API로 만들 수 없다. 실제 보호자 확인 절차를 거친 사용자만, 운영자가 관리자 화면에서 근거(증빙 메모)와 함께 기록한다. 기록은 `guardian_consent_changes`(마이그레이션 `AddAdUnitChangesAndGuardianConsentChanges20261208000000`)에 누가(`operator_user_id`)·언제(`created_at`)·무엇에서 무엇으로(`previous_status`→`status`)·무엇을 근거로(`evidence_note`, 1~500자) 남는다. 관리자는 아래 두 문장을 **한 트랜잭션**으로 실행하고, 첫 UPDATE가 바꾼 행이 1이 아니면(없는 사용자·이미 `GRANTED`) 롤백한다. `users`에는 동의 칼럼만 UPDATE 권한이 있다([관리자 DB 계정](../admin/README.md#db-계정)).
    ```sql
    UPDATE users SET guardian_consent_status = 'GRANTED', guardian_consent_updated_at = CURRENT_TIMESTAMP(3), updated_at = CURRENT_TIMESTAMP(3)
-    WHERE uuid = '<사용자 uuid>' AND guardian_consent_status IN ('NONE', 'PENDING');
+    WHERE uuid = ? AND guardian_consent_status IN ('NONE', 'PENDING');            -- affectedRows = 1 이어야 함
+   INSERT INTO guardian_consent_changes (user_id, operator_user_id, previous_status, status, evidence_note)
+   SELECT u.id, ?, ?, 'GRANTED', ? FROM users u WHERE u.uuid = ?;              -- previous_status = 화면에 보였던 값(NONE·PENDING)
    ```
+   관리자 화면을 쓸 수 없는 비상시에만 위 두 문장을 DB에서 직접 실행한다(근거 메모와 운영자 id는 똑같이 넣는다). 기록 확인: `SELECT * FROM guardian_consent_changes ORDER BY id DESC LIMIT 20;`
 3. 온보딩(생년월일 입력)을 끝내지 않은 소비자 계정은 나이를 알 수 없어 구매·광고 보상이 403 `ONBOARDING_REQUIRED`로 막힌다. 생년월일을 지어 넣는 보정은 하지 않는다(동의 규칙을 건너뛰게 됨). 앱이 `onboardingRequired`(소셜 로그인 응답·`GET /me`)나 이 오류로 온보딩 화면에 보낸다. 대상 수는 아래로 확인한다.
    ```sql
    SELECT account_type, COUNT(*) FROM users

@@ -133,10 +133,16 @@ GRANT SELECT ON aivideodb.genres TO 'peeka_admin'@'%';
 GRANT SELECT ON aivideodb.users TO 'peeka_admin'@'%';
 GRANT SELECT, UPDATE ON aivideodb.ad_reward_offers TO 'peeka_admin'@'%';
 GRANT SELECT, INSERT ON aivideodb.ad_reward_offer_changes TO 'peeka_admin'@'%';
+GRANT UPDATE (guardian_consent_status, guardian_consent_updated_at, updated_at) ON aivideodb.users TO 'peeka_admin'@'%';
+GRANT SELECT, INSERT ON aivideodb.guardian_consent_changes TO 'peeka_admin'@'%';
 ```
 
+이미 계정을 만든 환경은 마이그레이션 `AddAdUnitChangesAndGuardianConsentChanges20261208000000`을 돌린 뒤 마지막 두 줄만 추가로 실행한다(`guardian_consent_changes` 표가 먼저 있어야 GRANT가 된다). 확인: `SHOW GRANTS FOR 'peeka_admin'@'%';`
+
 - `dramas`·`episodes`는 공개 전환(`UPDATE`)까지 admin이 한다. `content_videos`·`content_images`는 업로드 저장 때 넣기만 하고 고치지 않는다.
-- `users`는 운영자 로그인·세션 확인과 광고 보상 변경 기록의 대상 확인에 읽기만 한다. `ad_reward_offer_changes`는 기록을 넣고, 그 INSERT … SELECT가 `users`를 읽는다.
+- `users`는 운영자 로그인·세션 확인과 변경 기록의 대상 확인에 읽는다. 쓰기는 보호자 동의 칼럼 세 개만 칼럼 단위로 허용한다(잔액·계정 유형·비밀번호 등은 못 바꾼다). 동의 처리 SQL과 트랜잭션 규칙은 [백엔드 README](../back/README.md)의 출시 배포 절차 2번을 따른다.
+- `ad_reward_offers`의 광고 단위(`ad_unit_id_android`·`ad_unit_id_ios`)는 기존 표 단위 `UPDATE`로 바꿀 수 있다. 바꿀 때 `ad_reward_offer_changes`의 `previous_ad_unit_id_*`·`ad_unit_id_*`에 전후 값을 같이 넣는다(이 칼럼이 생기기 전 기록은 NULL).
+- `ad_reward_offer_changes`·`guardian_consent_changes`는 기록을 넣기만 하고(고치거나 지우지 않음), 그 INSERT … SELECT가 `users`를 읽는다.
 - 계정을 바꾸면 `admin/.env.local`의 `DB_USERNAME`·`DB_PASSWORD`만 고친다. 다른 환경 변수 이름과 동작은 그대로다.
 
 ## 테스트
