@@ -78,11 +78,12 @@ npm --prefix front run export
 - 무인자 test는 `tests/`의 모든 `.test.ts`·`.test.tsx`를 실행한다. 선택 경로는 `front/` 기준이며 여러 파일·중복 제거를 지원한다. Jest 옵션 전달은 지원하지 않는다.
 - API·순수 함수는 Jest, 화면·컴포넌트·훅은 React Native Testing Library로 검사한다. 작성 규약은 [Jest 스킬](../.agents/skills/javascript-typescript-jest/SKILL.md)·[RNTL 스킬](../.agents/skills/react-native-testing/SKILL.md)을 따른다.
 - export는 Android/iOS/Web 번들·자산을 생성한다. 기기 빌드·앱스토어 제출은 별도다.
+- GitHub Actions(`.github/workflows/ci.yml`)의 `front` job이 Node 24에서 `npm ci` → typecheck → test를 실행한다.
 
 | 파일 | 테스트 책임 |
 | --- | --- |
 | `scripts/test-front.cjs` | 정렬된 테스트 탐색·경로 선택, watch 없이 단일 worker 실행 |
-| `jest.config.cjs` | Expo transform, 탐색 범위, 소스 alias, setup 연결 |
+| `jest.config.cjs` | Expo transform(`@react-native/jest-preset`의 Flow 타입 파일만 `@react-native/babel-preset`으로 변환), 탐색 범위, 소스 alias, setup 연결 |
 | `tests/setup.ts`, `tests/support/` | 네이티브 경계 mock·결정적 테스트 지원, RNTL import에 필요한 Node text/immediate 전역, cleanup |
 
 Harness의 작업별 검사와 최종 전체 검증은 [플랜 규칙](../_docs/plans/README.md#finish-검증)을 따른다.

@@ -108,6 +108,7 @@ The active `front/` app owns the `/auth/login`, `/auth/callback`, and `/auth/onb
 | `.codex/agents/` | Task and child agent definitions. |
 | `.codex/hooks.json`, `.codex/hooks/` | Hook registration and task/file/command/result guards. |
 | `tools/harness/` | Harness CLI and tooling tests. |
+| `.github/workflows/ci.yml` | GitHub Actions: back/admin/front checks on push (main, dev) and pull requests, plus a non-blocking back API suite job. |
 
 ## Boundaries
 
