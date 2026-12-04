@@ -32,9 +32,11 @@ AI DRAMA 관리자 웹. Next.js(App Router)이며 백엔드와 같은 MySQL DB(`
 
 관리자 화면만으로 S3 업로드 → DB 저장 → 공개까지 끝난다. 수동 S3 업로드나 SQL은 필요 없다.
 
-1. **준비(서버 액션 `prepareUpload`)**: 입력과 파일 정보(이름·형식·크기)를 검사하고 DB에서 제작사·장르·프로젝트·회차 번호를 확인한다. 작품·회차·이미지·영상 UUID와 저장 키를 정하고, 키마다 S3 presigned PUT URL(10분 유효, `Content-Type`·크기 고정)을 만든다. 정한 내용은 `ADMIN_SESSION_SECRET`으로 서명한 토큰(2시간 유효)으로 브라우저에 준다.
-2. **업로드(브라우저)**: 파일을 서버를 거치지 않고 S3에 직접 PUT한다(서버 액션 본문 한도 1MB). 실패하면 `abortUpload`가 올라간 객체를 지운다.
-3. **저장(서버 액션 `saveUpload`)**: 각 객체를 HeadObject로 확인(있는지, 크기, `Content-Type`)한 뒤 한 트랜잭션으로 `dramas`·`drama_genres`(새 프로젝트), `episodes`, `content_videos`(`EPISODE`·`FULL`·`display_order=1`), `content_images`(포스터 `DRAMA`·`POSTER`, 표지 `EPISODE`·`EPISODE_COVER`)를 넣는다. 확인이나 저장이 실패하면 롤백하고 올라간 객체를 지운다. 이미 저장된 행이 가리키는 객체는 지우지 않는다.
+1. **준비(서버 액션 `prepareUpload`)**: 입력과 파일 정보(이름·형식·크기)를 검사하고 DB에서 제작사·장르·프로젝트·회차 번호를 확인한다. 작품·회차·이미지·영상 UUID와 저장 키를 정하고, 정한 내용을 `ADMIN_SESSION_SECRET`으로 서명한 토큰(2시간 유효)으로 브라우저에 준다. **PUT URL은 이 단계에서 만들지 않는다.** 올릴 파일 순서(작은 이미지 먼저, 영상 마지막)만 함께 준다.
+2. **업로드(브라우저)**: 파일을 서버를 거치지 않고 S3에 직접 PUT한다(서버 액션 본문 한도 1MB). 파일마다 보내기 직전에 `createFileUploadUrl`을 불러 그 파일 1개의 presigned PUT URL(10분 유효, `Content-Type`·크기 고정)을 받는다. URL 유효시간이 10분이라 한꺼번에 받으면 뒤에 올리는 500MB 영상을 시작할 때 이미 만료될 수 있어, 파일별로 발급한다. 포스터·표지(WEBP)를 먼저 올리고 영상을 마지막에 올린다.
+3. **저장(서버 액션 `saveUpload`)**: 같은 토큰이 이미 저장됐으면 새로 만들지 않고 그 작품을 그대로 돌려준다(저장 버튼을 두 번 눌러도 작품·회차는 하나). 그다음 `releaseAt`이 지금보다 과거인지 다시 확인하고(준비 시점 확인 + 업로드·재시도 사이에 지날 수 있다), 각 객체를 HeadObject로 확인(있는지, 크기, `Content-Type`)한 뒤 한 트랜잭션으로 `dramas`·`drama_genres`(새 프로젝트), `episodes`, `content_videos`(`EPISODE`·`FULL`·`display_order=1`), `content_images`(포스터 `DRAMA`·`POSTER`, 표지 `EPISODE`·`EPISODE_COVER`)를 넣는다.
+4. **실패와 재시도**: 업로드나 저장이 실패해도 S3에 올라간 객체를 바로 지우지 않는다. 입력이 같으면 같은 plan 토큰으로 다시 저장하고, 이미 올라간 파일은 건너뛰고 실패한 파일만 다시 올린다. 입력을 고치면 새 plan이 시작된다.
+5. **만료 뒤 정리**: 2시간이 지난 토큰은 업로드도 저장도 할 수 없다. 업로드 화면은 이 브라우저가 남긴 plan 토큰을 `localStorage`(`admin.uploadPlans`)에 두었다가, 만료된 토큰을 `abortUpload`로 서버에 넘겨 `discardExpiredUpload`가 지우게 한다. 이때도 `content_videos`·`content_images`의 저장된 행이 가리키는 객체는 지우지 않으므로, 이미 저장된 작품의 영상·이미지가 사라질 수 없다.
 
 | 파일 | 허용 | 저장 키(`back/src/content/mediaStorage.ts`와 같음, `src/lib/mediaKeys.ts`) |
 | --- | --- | --- |
@@ -71,7 +73,7 @@ npm --prefix admin run dev
 
 | 설정 | 기준 |
 | --- | --- |
-| `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | 대상 MySQL 연결. 값은 `back/.env.development`와 같은 `root` 계정이다 |
+| `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | 대상 MySQL 연결. 계정은 `root`가 아니라 admin 전용 최소 권한 계정을 쓴다([DB 계정](#db-계정)). `npm --prefix admin run dev`로 처음 띄울 때 `admin/.env.example`을 `admin/.env.local`로 복사해 채운다. 운영에서 `DB_USERNAME`이 `root`면 시작할 때 경고를 한 번 남긴다(동작은 그대로) |
 | `ADMIN_SESSION_SECRET` | 로그인 쿠키와 업로드 토큰 서명 키. 32자 이상 무작위 값 |
 | `AWS_REGION`, `S3_BUCKET` | 업로드 대상. 백엔드와 같은 값 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | 관리자 전용 IAM 사용자 키. 비우면 SDK 기본 자격 증명 체인(IAM 역할 등). 아래 권한만 준다 |
@@ -101,6 +103,41 @@ npm --prefix admin run dev
 npm --prefix admin run build
 npm --prefix admin run start
 ```
+
+## 보안 헤더
+
+`next.config.ts`의 `headers()`가 모든 경로에 붙인다.
+
+| 헤더 | 값 |
+| --- | --- |
+| `X-Frame-Options` | `DENY` |
+| `Content-Security-Policy` | `default-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, script·style은 self + inline(Next 부트스트랩·하이드레이션), `img-src`·`media-src`·`connect-src`에 `https:`(S3 업로드·미리보기). `next dev`만 `'unsafe-eval'` 추가 |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `same-origin` |
+
+관리자 화면은 다른 사이트에 끼워 넣지 않고, 바깥 스크립트·스타일을 쓰지 않는다. 브라우저가 S3로 직접 PUT하므로 `connect-src`에 `https:`를 둔다(버킷 호스트는 환경마다 달라 빌드 시점에 고정하지 않는다). 변경 시 `admin/tests/nextConfig.test.ts`가 헤더를 검사한다.
+
+## DB 계정
+
+admin은 Next.js에서 MySQL로 직접 SQL을 쓰므로 root 대신 admin이 읽고 쓰는 테이블만 권한을 가진 계정을 쓴다. 스키마(DDL)는 admin이 하지 않고 백엔드 마이그레이션이 소유하므로 DDL 권한은 주지 않는다.
+
+```sql
+CREATE USER 'peeka_admin'@'%' IDENTIFIED BY '<비밀번호>';
+GRANT SELECT, INSERT, UPDATE ON aivideodb.dramas TO 'peeka_admin'@'%';
+GRANT SELECT, INSERT ON aivideodb.drama_genres TO 'peeka_admin'@'%';
+GRANT SELECT, INSERT, UPDATE ON aivideodb.episodes TO 'peeka_admin'@'%';
+GRANT SELECT, INSERT ON aivideodb.content_videos TO 'peeka_admin'@'%';
+GRANT SELECT, INSERT ON aivideodb.content_images TO 'peeka_admin'@'%';
+GRANT SELECT ON aivideodb.production_companies TO 'peeka_admin'@'%';
+GRANT SELECT ON aivideodb.genres TO 'peeka_admin'@'%';
+GRANT SELECT ON aivideodb.users TO 'peeka_admin'@'%';
+GRANT SELECT, UPDATE ON aivideodb.ad_reward_offers TO 'peeka_admin'@'%';
+GRANT SELECT, INSERT ON aivideodb.ad_reward_offer_changes TO 'peeka_admin'@'%';
+```
+
+- `dramas`·`episodes`는 공개 전환(`UPDATE`)까지 admin이 한다. `content_videos`·`content_images`는 업로드 저장 때 넣기만 하고 고치지 않는다.
+- `users`는 운영자 로그인·세션 확인과 광고 보상 변경 기록의 대상 확인에 읽기만 한다. `ad_reward_offer_changes`는 기록을 넣고, 그 INSERT … SELECT가 `users`를 읽는다.
+- 계정을 바꾸면 `admin/.env.local`의 `DB_USERNAME`·`DB_PASSWORD`만 고친다. 다른 환경 변수 이름과 동작은 그대로다.
 
 ## 테스트
 
