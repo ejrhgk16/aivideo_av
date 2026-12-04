@@ -45,6 +45,26 @@ describe('LoginAttemptLimiter', () => {
     expect(await limiter.reserveAttempt('10.0.0.9', 'fresh-user', 0)).toBe(0);
   });
 
+  it('blocks a loginId after twenty failures spread over many IPs', async () => {
+    const limiter = createLimiter();
+    for (let index = 0; index < 20; index += 1)
+      await fail(limiter, `10.0.1.${index}`, 'victim', 1, 0);
+
+    expect(await limiter.reserveAttempt('10.0.2.1', 'Victim ', 0)).toBe(900);
+    expect(await limiter.reserveAttempt('10.0.2.1', 'someone-else', 0)).toBe(0);
+    expect(await limiter.reserveAttempt('10.0.2.1', 'victim', 900_000)).toBe(0);
+  });
+
+  it('does not count an attempt the IP limit refused against the loginId', async () => {
+    const limiter = createLimiter({ LOGIN_ACCOUNT_MAX_FAILURES: '6' });
+    await fail(limiter, '10.0.0.1', 'user', 5, 0);
+    for (let attempt = 0; attempt < 3; attempt += 1)
+      expect(await limiter.reserveAttempt('10.0.0.1', 'user', 0)).toBe(900);
+    // 5 counted failures, so one more from another IP is still allowed and the next is refused.
+    expect(await limiter.reserveAttempt('10.0.0.2', 'user', 0)).toBe(0);
+    expect(await limiter.reserveAttempt('10.0.0.3', 'user', 0)).toBe(900);
+  });
+
   it('clears the account counter and does not count a successful attempt against the IP', async () => {
     const limiter = createLimiter({ LOGIN_IP_MAX_FAILURES: '10' });
     await fail(limiter, '10.0.0.1', 'user', 4, 0);

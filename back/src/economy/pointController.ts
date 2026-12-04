@@ -12,6 +12,7 @@ import {
 import type { Request } from 'express';
 import { PointService } from './pointService.js';
 import { JwtAuthGuard } from '../identity/jwtAuthGuard.js';
+import { RATE_LIMITS, RateLimit, RequestRateLimitGuard } from '../common/http/requestRateLimit.js';
 import type { PointBalanceResponse } from './adRewardResponses.js';
 import type {
   PointHistoryPageResponse,
@@ -44,6 +45,8 @@ export class PointController {
 
   @Post('episodes/:episodeUuid/purchaseSingle')
   @HttpCode(200)
+  @UseGuards(RequestRateLimitGuard)
+  @RateLimit(RATE_LIMITS.episodePurchase)
   purchaseSingle(
     @Req() request: AuthenticatedRequest,
     @Param('episodeUuid') episodeUuid: string,
