@@ -54,6 +54,15 @@ describe('assertPaidFeatureAllowed', () => {
       .toThrow(OnboardingRequiredException);
   });
 
+  it('gates every consumer type, not only MEMBER', () => {
+    for (const accountType of ['GUEST', 'SOMETHING_NEW']) {
+      expect(() => assertPaidFeatureAllowed(member({ accountType, birthDate: null, onboardingCompletedAt: null }), now))
+        .toThrow(OnboardingRequiredException);
+      expect(() => assertPaidFeatureAllowed(member({ accountType, birthDate: '2015-03-01' }), now))
+        .toThrow(GuardianConsentRequiredException);
+    }
+  });
+
   it('does not gate operator or partner accounts', () => {
     for (const accountType of ['OPERATOR', 'PARTNER']) {
       expect(() => assertPaidFeatureAllowed(member({ accountType, birthDate: null, onboardingCompletedAt: null }), now))

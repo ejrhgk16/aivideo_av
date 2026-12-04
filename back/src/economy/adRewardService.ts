@@ -55,7 +55,7 @@ export type CompletionSource =
       providerEventId: string;
       rewardAmount: number;
       providerEventUsedElsewhere: boolean;
-      /** False when the callback's ad unit is not one of the offer's units (unset: offer has no unit). */
+      /** False when the callback's ad unit is not one of the offer's units, or the offer has none. */
       adUnitMatchesOffer?: boolean;
     };
 
@@ -370,8 +370,9 @@ export class AdRewardService {
               kind: 'ssv',
               providerEventId: source.providerEventId,
               rewardAmount: source.rewardAmount,
+              // An offer with no unit (or blank ones) can never match: any unit's callback would otherwise pass.
               adUnitMatchesOffer:
-                'adUnit' in source && unitKeys.length > 0
+                'adUnit' in source
                   ? unitKeys.includes(adUnitKey(source.adUnit))
                   : undefined,
               providerEventUsedElsewhere: await manager
@@ -446,7 +447,7 @@ export class AdRewardService {
   private offerHasAdUnitSql(alias: string): string {
     return this.verifier.clientCompletionGrants
       ? '1 = 1'
-      : `(${alias}.adUnitIdAndroid IS NOT NULL OR ${alias}.adUnitIdIos IS NOT NULL)`;
+      : `(NULLIF(TRIM(${alias}.adUnitIdAndroid), '') IS NOT NULL OR NULLIF(TRIM(${alias}.adUnitIdIos), '') IS NOT NULL)`;
   }
 
   private async findUser(

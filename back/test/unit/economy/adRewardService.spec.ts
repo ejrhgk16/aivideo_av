@@ -310,6 +310,18 @@ describe('AdRewardService grant transaction', () => {
     expect(other.state.transactions).toHaveLength(0);
   });
 
+  it.each([
+    ['no unit', null, null],
+    ['only blank units', '  ', ''],
+  ])('refuses every SSV callback for an offer with %s', async (_label, android, ios) => {
+    const { state, complete } = createGrantFixture({ dev: false });
+    state.offer.adUnitIdAndroid = android;
+    state.offer.adUnitIdIos = ios;
+    await expect(complete(ssvSource('222'))).resolves.toMatchObject({ decision: 'REWARD_MISMATCH' });
+    expect(state.claim.status).toBe('REJECTED');
+    expect(state.transactions).toHaveLength(0);
+  });
+
   it('checks the SSV amount against the promised amount, not the edited offer', async () => {
     const { state, complete } = createGrantFixture({ dev: false });
     state.offer.rewardPoints = 50;
@@ -379,7 +391,9 @@ describe('AdRewardService.startClaim', () => {
     expect(inserted[0]).toMatchObject({ rewardPoints: 20, status: 'STARTED', rewardDateKst: '2026-12-06' });
     expect(started).toMatchObject({ rewardPoints: 20, adUnitIds: { android: 'ca-app-pub-1/111', ios: null } });
     // With AdMob an offer without any ad unit cannot be started.
-    expect(offerFilters).toContain('(offer.adUnitIdAndroid IS NOT NULL OR offer.adUnitIdIos IS NOT NULL)');
+    expect(offerFilters).toContain(
+      "(NULLIF(TRIM(offer.adUnitIdAndroid), '') IS NOT NULL OR NULLIF(TRIM(offer.adUnitIdIos), '') IS NOT NULL)",
+    );
   });
 
   it('does not require an ad unit with the dev verifier', async () => {

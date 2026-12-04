@@ -42,13 +42,17 @@ export function guardianConsentRequired(user: PaidFeatureUser, now = new Date())
   return isUnderConsentAge(user.birthDate, now) && user.guardianConsentStatus !== 'GRANTED';
 }
 
+/** Operator and partner accounts are not consumers. Every other type (MEMBER, GUEST, any later one) is gated. */
+const UNGATED_ACCOUNT_TYPES: readonly string[] = ['OPERATOR', 'PARTNER'];
+
 /**
- * Gate for every paid feature. A MEMBER who has not finished onboarding has no birth date yet,
+ * Gate for every paid feature. A consumer who has not finished onboarding has no birth date yet,
  * so the age is unknown: paid features stay closed until onboarding, even if the app was closed mid-sign-up.
- * Operator and partner accounts are not consumers and are not gated.
+ * Such users are not backfilled (an invented birth date would skip the consent rule); the app sends them to
+ * onboarding from `onboardingRequired` (social login, `GET /me`) or the 403 ONBOARDING_REQUIRED.
  */
 export function assertPaidFeatureAllowed(user: PaidFeatureUser, now = new Date()): void {
-  if (user.accountType !== 'MEMBER') return;
+  if (UNGATED_ACCOUNT_TYPES.includes(user.accountType)) return;
   if (user.onboardingCompletedAt === null) throw new OnboardingRequiredException();
   if (guardianConsentRequired(user, now)) throw new GuardianConsentRequiredException();
 }

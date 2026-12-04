@@ -16,7 +16,11 @@ const episodeUuid = '00000020-0000-4000-8000-000000000001';
 
 function createFixture() {
   const state = {
-    user: { id: 7, uuid: userUuid } as Record<string, unknown>,
+    // An onboarded adult member: every consumer account type is checked by the paid-feature gate.
+    user: {
+      id: 7, uuid: userUuid, accountType: 'MEMBER', birthDate: '2000-01-01',
+      onboardingCompletedAt: new Date('2026-12-01T00:00:00.000Z'), guardianConsentStatus: 'NONE',
+    } as Record<string, unknown>,
     wallet: { userId: 7, availablePoints: 100 },
     episode: {
       id: 11,
