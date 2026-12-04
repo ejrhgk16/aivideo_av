@@ -238,6 +238,7 @@ function createGrantFixture(options: { dev: boolean }) {
     claim: {
       id: 3, uuid: claimUuid, userId: 7, adRewardOfferId: 1, status: 'STARTED', rewardDateKst: kstDate(new Date()),
       rewardPoints: 20 as number | null, providerEventId: null as string | null, startedAt: new Date(),
+      clientReportedAt: null as Date | null,
     },
     offer: {
       id: 1, uuid: 'offer-1', rewardPoints: 20, dailyLimit: 5, isActive: true,
@@ -337,6 +338,27 @@ describe('AdRewardService grant transaction', () => {
     expect(state.transactions).toHaveLength(0);
   });
 
+  it('marks a claim the app reported but that is not paid yet, so start will not reuse it', async () => {
+    const { state, complete } = createGrantFixture({ dev: false });
+    await expect(complete({ kind: 'client', clientCompletionGrants: false }))
+      .resolves.toMatchObject({ decision: 'NOT_VERIFIED' });
+    expect(state.claim.status).toBe('STARTED');
+    expect(state.claim.clientReportedAt).toBeInstanceOf(Date);
+
+    // A repeated report keeps the first time; the late SSV still pays the same claim.
+    const first = state.claim.clientReportedAt;
+    await complete({ kind: 'client', clientCompletionGrants: false });
+    expect(state.claim.clientReportedAt).toBe(first);
+    await expect(complete(ssvSource('111'))).resolves.toMatchObject({ decision: 'GRANT' });
+  });
+
+  it('does not mark the claim on an SSV callback', async () => {
+    const { state, complete } = createGrantFixture({ dev: false });
+    state.user.birthDate = '2016-05-05';
+    await complete(ssvSource('111'));
+    expect(state.claim.clientReportedAt).toBeNull();
+  });
+
   it('pays nothing to a member who has not finished onboarding', async () => {
     const { state, complete } = createGrantFixture({ dev: true });
     state.user.onboardingCompletedAt = null;
@@ -348,8 +370,10 @@ describe('AdRewardService grant transaction', () => {
 });
 
 describe('AdRewardService.startClaim', () => {
-  function startFixture(options: { dev: boolean; user?: Record<string, unknown> }) {
+  function startFixture(options: { dev: boolean; user?: Record<string, unknown>; open?: Record<string, unknown> }) {
     const inserted: Array<Record<string, unknown>> = [];
+    const locks: string[] = [];
+    const claimFilters: Array<[string, unknown]> = [];
     const offerFilters: string[] = [];
     const offer = {
       id: 1, uuid: 'offer-1', rewardPoints: 20, dailyLimit: 5, isActive: true,
@@ -359,10 +383,16 @@ describe('AdRewardService.startClaim', () => {
       id: 7, uuid: userUuid, accountType: 'MEMBER', birthDate: '2000-01-01',
       onboardingCompletedAt: new Date('2026-12-01T00:00:00.000Z'), guardianConsentStatus: 'NONE',
     };
-    const builder = (result: unknown) => {
+    const builder = (result: unknown, name: string) => {
       const b: Record<string, unknown> = {
-        where: () => b,
-        andWhere: (condition: string) => { offerFilters.push(condition); return b; },
+        where: (condition: string, params?: unknown) => { if (name === 'claim') claimFilters.push([condition, params]); return b; },
+        andWhere: (condition: string, params?: unknown) => {
+          if (name === 'claim') claimFilters.push([condition, params]);
+          else offerFilters.push(condition);
+          return b;
+        },
+        setLock: (mode: string) => { locks.push(`${name}:${mode}`); return b; },
+        orderBy: () => b,
         getOne: async () => result,
         getCount: async () => 0,
       };
@@ -370,10 +400,10 @@ describe('AdRewardService.startClaim', () => {
     };
     const manager = {
       getRepository(entity: unknown) {
-        if (entity === User) return { createQueryBuilder: () => builder(user) };
-        if (entity === AdRewardOffer) return { createQueryBuilder: () => builder(offer) };
+        if (entity === User) return { createQueryBuilder: () => builder(user, 'user') };
+        if (entity === AdRewardOffer) return { createQueryBuilder: () => builder(offer, 'offer') };
         if (entity === AdRewardClaim) return {
-          createQueryBuilder: () => builder(null),
+          createQueryBuilder: () => builder(options.open ?? null, 'claim'),
           insert: async (row: Record<string, unknown>) => { inserted.push(row); },
         };
         throw new Error('Unexpected repository');
@@ -381,9 +411,47 @@ describe('AdRewardService.startClaim', () => {
     };
     const adMob = new AdMobSsvVerifier({ getKey: async () => null }, new Set());
     const verifier = options.dev ? new DevAdRewardVerifier() : adMob;
-    const service = new AdRewardService({ manager } as never, verifier as never, adMob);
-    return { service, inserted, offerFilters };
+    const isolation: string[] = [];
+    const dataSource = {
+      manager,
+      transaction: async (level: string, work: (m: unknown) => unknown) => { isolation.push(level); return work(manager); },
+    };
+    const service = new AdRewardService(dataSource as never, verifier as never, adMob);
+    return { service, inserted, offerFilters, locks, claimFilters, isolation };
   }
+
+  it('locks the user row in a transaction so starts of one user run one at a time', async () => {
+    const { service, locks, isolation } = startFixture({ dev: false });
+    await service.startClaim(userUuid, 'offer-1');
+    expect(isolation).toEqual(['READ COMMITTED']);
+    expect(locks).toEqual(['user:pessimistic_write']);
+  });
+
+  it('hands back the open claim instead of starting a second one', async () => {
+    const now = new Date('2026-12-06T01:00:00.000Z');
+    const startedAt = new Date('2026-12-06T00:50:00.000Z');
+    const { service, inserted, claimFilters } = startFixture({
+      dev: false,
+      open: { id: 9, uuid: 'claim-open', status: 'STARTED', rewardPoints: 30, startedAt },
+    });
+    const started = await service.startClaim(userUuid, 'offer-1', now);
+
+    expect(inserted).toHaveLength(0);
+    expect(started).toMatchObject({
+      claimUuid: 'claim-open',
+      rewardPoints: 30, // the amount that claim promised, not the offer's current 20
+      expiresAt: '2026-12-06T01:20:00.000Z',
+      ssv: { customData: 'claim-open' },
+    });
+    // Only today's STARTED claim of this user and offer that the app has not reported yet and that has at least
+    // 5 of its 30 minutes left counts as open.
+    expect(claimFilters).toEqual(expect.arrayContaining([
+      ['claim.userId = :userId AND claim.adRewardOfferId = :offerId', { userId: 7, offerId: 1 }],
+      ['claim.status = :status AND claim.rewardDateKst = :today', { status: 'STARTED', today: '2026-12-06' }],
+      ['claim.startedAt > :openSince', { openSince: new Date('2026-12-06T00:35:00.000Z') }],
+      ['claim.clientReportedAt IS NULL', undefined],
+    ]));
+  });
 
   it('records the promised amount on the claim and returns the offer\'s ad units', async () => {
     const { service, inserted, offerFilters } = startFixture({ dev: false });

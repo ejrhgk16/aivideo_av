@@ -37,6 +37,8 @@ import {
 
 /** A started claim must be completed (client) or verified (SSV) within this window. */
 export const AD_REWARD_CLAIM_TTL_MS = 30 * 60 * 1000;
+/** start reuses an open claim only while this much time is left, so a whole ad still fits before it expires. */
+export const AD_REWARD_CLAIM_REUSE_MIN_REMAINING_MS = 5 * 60 * 1000;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 /** Korean calendar date used for the daily limit. */
@@ -213,8 +215,20 @@ export class AdRewardService {
     offerUuid: string,
     now = new Date(),
   ): Promise<AdRewardClaimStartResponse> {
-    const manager = this.dataSource.manager;
-    const user = await this.findUser(manager, userUuid);
+    // The user row lock serializes one user's starts (other instances included), so two taps cannot both find no open
+    // claim and insert two. Grant paths lock wallet then claim and only read users, so this adds no lock cycle.
+    return this.dataSource.transaction('READ COMMITTED', (manager) =>
+      this.startClaimLocked(manager, userUuid, offerUuid, now),
+    );
+  }
+
+  private async startClaimLocked(
+    manager: EntityManager,
+    userUuid: string,
+    offerUuid: string,
+    now: Date,
+  ): Promise<AdRewardClaimStartResponse> {
+    const user = await this.findUser(manager, userUuid, true);
     assertPaidFeatureAllowed(user, now);
     const offer = await manager
       .getRepository(AdRewardOffer)
@@ -232,6 +246,40 @@ export class AdRewardService {
       offer.dailyLimit
     ) {
       throw new AdRewardDailyLimitExceededException();
+    }
+    // At most one open (STARTED, unexpired, today's) claim per user and offer: starting again hands back that claim
+    // with the amount it promised, so a retried or doubled tap cannot stack claims, and an AdMob callback for the
+    // ad already shown still finds its claim.
+    const open = await manager
+      .getRepository(AdRewardClaim)
+      .createQueryBuilder('claim')
+      .where('claim.userId = :userId AND claim.adRewardOfferId = :offerId', {
+        userId: user.id,
+        offerId: offer.id,
+      })
+      .andWhere('claim.status = :status AND claim.rewardDateKst = :today', {
+        status: 'STARTED',
+        today,
+      })
+      .andWhere('claim.startedAt > :openSince', {
+        openSince: new Date(
+          now.getTime() -
+            (AD_REWARD_CLAIM_TTL_MS - AD_REWARD_CLAIM_REUSE_MIN_REMAINING_MS),
+        ),
+      })
+      // Once the app reported completion, that claim belongs to the ad already shown (its SSV may still be on the way).
+      .andWhere('claim.clientReportedAt IS NULL')
+      .orderBy('claim.startedAt', 'DESC')
+      .getOne();
+    if (open) {
+      return {
+        claimUuid: open.uuid,
+        offerUuid: offer.uuid,
+        rewardPoints: promisedRewardPoints(open, offer),
+        adUnitIds: { android: offer.adUnitIdAndroid, ios: offer.adUnitIdIos },
+        expiresAt: claimExpiresAt(open.startedAt).toISOString(),
+        ssv: { userId: hashAdRewardUserId(user.uuid), customData: open.uuid },
+      };
     }
     const claimUuid = randomUUID();
     await manager.getRepository(AdRewardClaim).insert({
@@ -341,6 +389,17 @@ export class AdRewardService {
         .getOneOrFail();
       const rewardPoints = promisedRewardPoints(claim, offer);
       const now = new Date();
+      if (
+        source.kind === 'client' &&
+        claim.status === 'STARTED' &&
+        !claim.clientReportedAt
+      ) {
+        // Recorded whatever the decision below: start must not hand this claim to the next ad.
+        await manager
+          .getRepository(AdRewardClaim)
+          .update({ id: claim.id }, { clientReportedAt: now, updatedAt: now });
+        claim.clientReportedAt = now;
+      }
       const user = await manager
         .getRepository(User)
         .createQueryBuilder('user')
@@ -348,7 +407,7 @@ export class AdRewardService {
         .getOneOrFail();
       const blocked = paidFeatureBlock(user, now);
       if (blocked && claim.status !== 'COMPLETED') {
-        // Nothing is written: the claim stays STARTED, so it can still be paid once consent is granted in time.
+        // The claim stays STARTED (only clientReportedAt may be set), so it can still be paid once consent is granted in time.
         return {
           decision: blocked,
           claimUuid: claim.uuid,
@@ -453,12 +512,13 @@ export class AdRewardService {
   private async findUser(
     manager: EntityManager,
     userUuid: string,
+    lock = false,
   ): Promise<User> {
-    const user = await manager
+    const query = manager
       .getRepository(User)
       .createQueryBuilder('user')
-      .where('user.uuid = :userUuid', { userUuid })
-      .getOne();
+      .where('user.uuid = :userUuid', { userUuid });
+    const user = await (lock ? query.setLock('pessimistic_write') : query).getOne();
     if (!user) throw new PointUserNotFoundException();
     return user;
   }

@@ -23,9 +23,9 @@ npm --prefix back run start:dev
 | `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` | 카카오 로그인. Client Secret은 콘솔에서 활성화했을 때만 |
 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 로그인 |
 | `SOCIAL_REDIRECT_URIS` | 허용 redirect URI 쉼표 목록. 미설정 시 `development`·`test`는 `http://localhost:8081/auth/callback,http://localhost:3000/auth/social/callback`, 그 밖(미지정 포함)은 빈 목록 |
-| `LOGIN_MAX_FAILURES`, `LOGIN_IP_MAX_FAILURES`, `LOGIN_FAILURE_WINDOW_SECONDS` | 비밀번호 로그인 실패 제한. 기본 5회(IP+아이디)·20회(IP)·900초. [로그인 시도 제한](../_docs/api/01-identity/login.md#로그인-시도-제한) |
+| `LOGIN_MAX_FAILURES`, `LOGIN_IP_MAX_FAILURES`, `LOGIN_ACCOUNT_MAX_FAILURES`, `LOGIN_FAILURE_WINDOW_SECONDS` | 비밀번호 로그인 실패 제한. 기본 5회(IP+아이디)·20회(IP)·20회(아이디, 모든 IP 합산)·900초. 아이디 합산 한도는 여러 IP로 나눠 시도하는 추측을 막고, 성공 한 번으로 지워지지 않는다(다른 곳의 실패는 남음). [로그인 시도 제한](../_docs/api/01-identity/login.md#로그인-시도-제한) |
 | `TRUST_PROXY` | Express `trust proxy`. 요청 제한(로그인 시도, 재생 세션 발급, 분석 이벤트)이 보는 클라이언트 IP를 정한다. 신뢰할 프록시 수(예: 플랫폼 로드밸런서 하나면 `1`) 또는 프록시 주소·대역 쉼표 목록(`loopback`, `10.0.0.0/8` 등). **`development`·`test` 밖(미지정 포함)에서는 필수**: 비거나 `false`·`0`이면 서버 시작(`main.ts`) 때 무엇을 넣을지 알려 주는 오류로 멈춘다. 로드밸런서 뒤에서 비워 두면 모든 요청이 그 주소로 보여 IP 한도를 모두가 나눠 쓰기 때문이다. 로컬 개발에서 비우면 직접 연결한 주소를 쓰고 `X-Forwarded-For`를 무시한다. 프록시 없이 직접 여는 배포는 `loopback`(직접 연결한 주소가 그대로 쓰임). `true`는 클라이언트가 보낸 값을 믿게 되므로 시작을 거부한다. CLI(마이그레이션·`analytics:daily`·`content:publish-due`·`db:hash-passwords`)는 검사하지 않는다. 판단은 `src/common/http/clientIp.ts`, 시작 검사는 `src/common/runtimeEnv.ts`의 `assertProductionConfig` |
-| `REDIS_URL` | 선택. 넣으면 로그인 실패 횟수를 Redis에 두어 서버 여러 대가 같은 횟수를 본다(`redis://[:비밀번호@]호스트:6379`, TLS는 `rediss://`). 비우면 서버 메모리. 재생 세션·분석 이벤트 한도는 값과 상관없이 메모리. Redis가 끊기면 로그인을 막지 않고 그동안 서버별 메모리로 세며 오류 로그를 한 번 남긴다. [로그인 시도 제한](../_docs/api/01-identity/login.md#로그인-시도-제한) |
+| `REDIS_URL` | 선택. 넣으면 로그인 실패 횟수와 [요청 횟수 제한](#요청-횟수-제한)을 Redis에 두어 서버 여러 대가 같은 횟수를 본다(`redis://[:비밀번호@]호스트:6379`, TLS는 `rediss://`). 비우면 서버 메모리. 재생 세션·분석 이벤트 한도는 값과 상관없이 메모리. Redis가 끊기면 로그인을 막지 않고 그동안 서버별 메모리로 세며 오류 로그를 한 번 남긴다. [로그인 시도 제한](../_docs/api/01-identity/login.md#로그인-시도-제한) |
 | `SOCIAL_NATIVE_RETURN_URI` | 네이티브 중계 후 앱으로 돌아갈 주소. 기본 `aivideo-av://auth/callback` |
 | `AD_REWARD_PROVIDER` | 광고 보상 확인 방식. `admob`(AdMob SSV 콜백이 검증될 때만 지급) 또는 `dev`(앱의 완료 요청만으로 지급). 미설정이면 `development`는 `dev`, 그 밖(미지정 포함)은 `admob`. `dev`는 `NODE_ENV=development`에서만 허용하며 다른 환경에서 지정하면 서버가 시작하지 않는다. [광고 보상](../_docs/api/05-economy/ad-rewards.md) |
 | `ADMOB_REWARDED_AD_UNIT_IDS` | SSV를 받을 AdMob 보상형 광고 단위 ID 쉼표 목록(`ca-app-pub-…/123` 또는 `/` 뒤 숫자). 운영 필수. 비우면 모든 SSV 지급을 거절하고 시작 시 경고 |
@@ -130,7 +130,7 @@ Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다.
 4. 카카오 로그인 → 활성화 설정 **ON**, Redirect URI에 위 웹·네이티브 주소를 등록한다.
 5. 카카오 로그인 → 동의항목에서 **닉네임**만 "선택 동의"로 설정한다. 이메일 등 다른 항목은 켜지 않는다.
 6. 보안(카카오 로그인 → 보안) → Client Secret 코드를 생성하고 활성화한 뒤 `KAKAO_CLIENT_SECRET`에 넣는다(권장. 비활성화 상태면 비워 둔다).
-7. PKCE: 인가 요청에 `code_challenge`(S256)와 토큰 요청에 `code_verifier`를 보낸다. 카카오 공식 REST 문서에는 PKCE 파라미터가 따로 나와 있지 않고 데브톡 답변으로만 지원이 확인되므로, 실제 키로 처음 로그인할 때 토큰 교환이 되는지 확인한다.
+7. PKCE: 인가 요청에 `code_challenge`(S256)와 토큰 요청에 `code_verifier`를 보낸다. Google·카카오는 앱이 `codeChallenge`·`codeVerifier`를 **반드시** 보내야 하며, 없으면 400 `AUTH_INVALID_SOCIAL_LOGIN_INPUT`이다(네이버만 예외). 카카오 공식 REST 문서에는 PKCE 파라미터가 따로 나와 있지 않고 데브톡 답변으로만 지원이 확인되므로, 실제 키로 처음 로그인할 때 토큰 교환이 되는지 확인한다.
 
 ### Naver Developers
 
@@ -143,6 +143,21 @@ Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다.
 ### 확인
 
 키를 넣고 백엔드를 다시 시작한 뒤 `/auth/login`에서 버튼을 누르면 가짜 화면 대신 제공자 로그인 화면이 열려야 한다. 오류 코드는 [소셜 로그인 오류](../_docs/api/01-identity/social-login.md#오류)를 본다. DB에는 `user_social_accounts`(제공자·제공자 사용자 ID)와 첫 이용 설정 후 `user_terms_agreements`, `users.birth_date`·`onboarding_completed_at`이 생긴다. 마이그레이션은 `AddSocialLoginOnboarding20261201000000`이다.
+
+## 요청 횟수 제한
+
+출시용 한도. 고정 구간(첫 요청부터 60초)마다 세고, 넘으면 429 `HTTP_TOO_MANY_REQUESTS`와 `Retry-After`(초)를 돌려주며 처리하지 않는다. 값은 `src/common/http/requestRateLimit.ts`의 `RATE_LIMITS`에 있다. `REDIS_URL`이 있으면 서버 여러 대가 같은 횟수를 본다(없거나 Redis가 끊기면 서버별 메모리).
+
+| 대상 | 한도 | 기준 |
+|---|---|---|
+| 광고 보상 시작 `POST /me/ad-rewards/:offerUuid/claims` | 60초 10번 | 사용자 |
+| 회차 구매 `POST /me/episodes/:uuid/purchaseSingle` | 60초 20번 | 사용자 |
+| 검색 `GET /dramas?q=…` (검색어가 있을 때만) | 60초 60번 | IP |
+| 소셜 로그인 `POST /auth/social/:provider/authorize`, `POST /auth/social/:provider` | 둘 합쳐 60초 30번 | IP |
+
+광고 보상은 사용자·상품마다 열린 시도를 하나만 둔다. 열린 시도가 있으면 시작 요청은 새로 만들지 않고 그 시도(같은 `claimUuid`·약속한 금액·남은 만료 시각)를 돌려준다. 이미 보여 준 광고의 SSV가 그 시도를 그대로 찾을 수 있게 하려는 것이다. 열린 시도는 오늘의 `STARTED` 중 다음 둘을 모두 만족하는 것뿐이다(마이그레이션 `AddClaimClientReportedAt20261207000000`).
+- 앱이 아직 완료 요청을 보내지 않았다(`client_reported_at`이 비어 있음). 완료를 보낸 시도는 그 광고의 몫이라, SSV가 늦어 앱이 다시 광고를 보더라도 새 시도를 만든다(두 번째 광고가 첫 광고의 SSV로 닫힌 시도에 묶여 지급되지 않는 일을 막음).
+- 만료(30분)까지 5분 넘게 남았다. 곧 만료될 시도를 넘기면 광고를 다 본 뒤 만료돼 지급되지 않으므로 새 시도를 만든다.
 
 ## 광고 보상 설정
 
@@ -316,7 +331,7 @@ managed 모드는 `.env.development`를 읽고 명시적인 비어 있지 않은
 | suite | 추가 fixture·검증 |
 | --- | --- |
 | `content` | 유료 회차 대표 FULL의 기준 진행률 |
-| `ad-rewards` | 실행별 활성 보상(20P, 하루 2번)·비활성 보상·2시간 전에 시작한 만료 시도. 권한 사용자 지갑을 0으로 시작. `API_TEST_AD_REWARD_PROVIDER`(기본 `dev`)로 기대 동작을 고른다: `dev`는 완료 요청 2번만 지급(잔액 40, `AD_REWARD` 원장 2건, 시도 `COMPLETED` 2·`REJECTED` 1), `admob`은 완료 요청으로 지급하지 않음(`AD_REWARD_NOT_VERIFIED`, 잔액 0). 실제 서명이 필요한 SSV 지급·키 불일치·광고 단위·`transaction_id` 재사용은 단위 테스트(`test/unit/economy/adRewardVerifier.spec.ts`, `adRewardService.spec.ts`)가 로컬 ECDSA 키로 확인. 보상·시도는 실행 후 제거 |
+| `ad-rewards` | 실행별 활성 보상(20P, 하루 2번)·비활성 보상·2시간 전에 시작한 만료 시도. 권한 사용자 지갑을 0으로 시작. `API_TEST_AD_REWARD_PROVIDER`(기본 `dev`)로 기대 동작을 고른다: `dev`는 완료 요청 2번만 지급(잔액 40, `AD_REWARD` 원장 2건, 시도 `COMPLETED` 2·`REJECTED` 0), `admob`은 완료 요청으로 지급하지 않음(`AD_REWARD_NOT_VERIFIED`, 잔액 0). 실제 서명이 필요한 SSV 지급·키 불일치·광고 단위·`transaction_id` 재사용은 단위 테스트(`test/unit/economy/adRewardVerifier.spec.ts`, `adRewardService.spec.ts`)가 로컬 ECDSA 키로 확인. 보상·시도는 실행 후 제거 |
 | `drama-pagination` | 실행별 공개 작품 31개와 숨김·미래·미지정 공개 시각 작품, 전용 장르 2개 및 다중 장르 관계, 공개 프리뷰. 같은 공개 시각의 정렬·0/30/31 경계·필터·사용자별 저장 상태를 검사한 뒤 소유 데이터를 제거 |
 | `saved-videos` | HOME_FEATURED에 연결한 실행 전용 공개 드라마·복제 이미지·PREVIEW·무료/유료 FULL. 무료 회차의 두 번째 FULL과 PREVIEW 진행률로 영상별 분리를 검증. 저장할 유료 FULL은 미구매인지 사전 확인 |
 | `watch-history` | 공개 드라마를 복제해 FULL 31개·PREVIEW·대체/유료 FULL·poster-only/image-less PREVIEW·숨김/미래/종류 오류 데이터 생성. PUT으로 0/30/31 경계를 검사한 뒤 해당 실행 기록만 같은 과거 UTC로 바꿔 두 번째 pass에서 `video_id DESC` 동률 순서·인증/입력 검증 |

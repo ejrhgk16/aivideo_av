@@ -42,7 +42,10 @@ export function createAdRewardFixtures({ db, runId }) {
         adTestAdUnit: TEST_AD_UNIT,
       };
     },
-    /** Dev grants exactly two rewards (limit 2); SSV-only grants none from client calls. Other users never change. */
+    /**
+     * Dev grants exactly two rewards (limit 2); SSV-only grants none from client calls. Only one claim per offer can be
+     * open, so no third claim reaches the limit at completion (unit-tested in adRewardService.spec). Other users never change.
+     */
     async verify({ provider, entitled, unentitled }) {
       const [wallets] = await db.execute(
         'SELECT user_id, available_points FROM wallets WHERE user_id IN (?, ?)', [entitled.id, unentitled.id]);
@@ -57,7 +60,7 @@ export function createAdRewardFixtures({ db, runId }) {
         .map(row => `${row.transaction_type}:${row.amount}:${row.balance_after}`);
       const completed = claims.filter(row => row.status === 'COMPLETED');
       const expected = provider === 'dev'
-        ? { points: 40, rewards: ['AD_REWARD:20:20', 'AD_REWARD:20:40'], completed: 2, rejected: 1 }
+        ? { points: 40, rewards: ['AD_REWARD:20:20', 'AD_REWARD:20:40'], completed: 2, rejected: 0 }
         : { points: 0, rewards: [], completed: 0, rejected: 0 };
       if (pointsOf(entitled.id) !== expected.points || JSON.stringify(rewards) !== JSON.stringify(expected.rewards)
         || completed.length !== expected.completed || completed.some(row => row.reward_transaction_id === null)

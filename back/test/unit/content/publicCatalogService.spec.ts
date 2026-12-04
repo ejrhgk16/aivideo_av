@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { EpisodeAccessDeniedException, InvalidTokenException } from '../../../src/common/error/error.customExceptions.js';
 import { PublicCatalogController } from '../../../src/content/publicCatalogController.js';
 import { OptionalJwtAuthGuard } from '../../../src/identity/optionalJwtAuthGuard.js';
+import { RequestRateLimitGuard } from '../../../src/common/http/requestRateLimit.js';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PublicCatalogService } from '../../../src/content/publicCatalogService.js';
@@ -334,8 +335,9 @@ describe('PublicCatalogController optional identity', () => {
       .toEqual([OptionalJwtAuthGuard]);
     expect(Reflect.getMetadata(GUARDS_METADATA, PublicCatalogController.prototype.getEpisodePlayback))
       .toEqual([OptionalJwtAuthGuard]);
+    // The search rate limit runs after the optional JWT guard.
     expect(Reflect.getMetadata(GUARDS_METADATA, PublicCatalogController.prototype.listDramas))
-      .toEqual([OptionalJwtAuthGuard]);
+      .toEqual([OptionalJwtAuthGuard, RequestRateLimitGuard]);
     expect(Reflect.getMetadata(GUARDS_METADATA, PublicCatalogController.prototype.getDramaPreviewPlayback))
       .toEqual([OptionalJwtAuthGuard]);
   });

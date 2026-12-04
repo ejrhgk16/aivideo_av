@@ -296,38 +296,14 @@
       }
     },
     {
-      "name": "Start claim 2",
+      "name": "Start again while the claim is open returns the same claim",
       "event": [
         {
           "listen": "test",
           "script": {
             "type": "text/javascript",
             "exec": [
-              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Claim starts with SSV data',()=>{pm.response.to.have.status(201);const b=pm.response.json();pm.expect(Object.keys(b).sort()).to.eql(['adUnitIds','claimUuid','expiresAt','offerUuid','rewardPoints','ssv']);pm.expect(b.adUnitIds).to.eql({android:pm.variables.get('adTestAdUnit'),ios:null});pm.expect(b.claimUuid).to.match(/^[0-9a-f-]{36}$/);pm.expect(b.offerUuid).to.equal(pm.variables.get('adOfferUuid'));pm.expect(b.rewardPoints).to.equal(20);const ttl=new Date(b.expiresAt).getTime()-Date.now();pm.expect(ttl).to.be.within(29*60000,31*60000);pm.expect(Object.keys(b.ssv).sort()).to.eql(['customData','userId']);pm.expect(b.ssv.customData).to.equal(b.claimUuid);pm.expect(b.ssv.userId).to.match(/^[0-9a-f]{64}$/);pm.expect(b.ssv.userId).to.not.include(pm.variables.get('entitledUserUuid'));pm.collectionVariables.set('claim2',b.claimUuid);});"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{entitledAccessToken}}"
-          }
-        ],
-        "url": "{{baseUrl}}/me/ad-rewards/{{adOfferUuid}}/claims"
-      }
-    },
-    {
-      "name": "Start claim 3",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Claim starts with SSV data',()=>{pm.response.to.have.status(201);const b=pm.response.json();pm.expect(Object.keys(b).sort()).to.eql(['adUnitIds','claimUuid','expiresAt','offerUuid','rewardPoints','ssv']);pm.expect(b.adUnitIds).to.eql({android:pm.variables.get('adTestAdUnit'),ios:null});pm.expect(b.claimUuid).to.match(/^[0-9a-f-]{36}$/);pm.expect(b.offerUuid).to.equal(pm.variables.get('adOfferUuid'));pm.expect(b.rewardPoints).to.equal(20);const ttl=new Date(b.expiresAt).getTime()-Date.now();pm.expect(ttl).to.be.within(29*60000,31*60000);pm.expect(Object.keys(b.ssv).sort()).to.eql(['customData','userId']);pm.expect(b.ssv.customData).to.equal(b.claimUuid);pm.expect(b.ssv.userId).to.match(/^[0-9a-f]{64}$/);pm.expect(b.ssv.userId).to.not.include(pm.variables.get('entitledUserUuid'));pm.collectionVariables.set('claim3',b.claimUuid);});"
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Only one open claim per user and offer',()=>{pm.response.to.have.status(201);const b=pm.response.json();pm.expect(b.claimUuid).to.equal(pm.variables.get('claim1'));pm.expect(b.ssv.customData).to.equal(pm.variables.get('claim1'));pm.expect(b.rewardPoints).to.equal(20);});"
             ]
           }
         }
@@ -459,6 +435,30 @@
       }
     },
     {
+      "name": "Start claim 2",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Claim starts with SSV data',()=>{pm.response.to.have.status(201);const b=pm.response.json();pm.expect(Object.keys(b).sort()).to.eql(['adUnitIds','claimUuid','expiresAt','offerUuid','rewardPoints','ssv']);pm.expect(b.adUnitIds).to.eql({android:pm.variables.get('adTestAdUnit'),ios:null});pm.expect(b.claimUuid).to.match(/^[0-9a-f-]{36}$/);pm.expect(b.offerUuid).to.equal(pm.variables.get('adOfferUuid'));pm.expect(b.rewardPoints).to.equal(20);const ttl=new Date(b.expiresAt).getTime()-Date.now();pm.expect(ttl).to.be.within(29*60000,31*60000);pm.expect(Object.keys(b.ssv).sort()).to.eql(['customData','userId']);pm.expect(b.ssv.customData).to.equal(b.claimUuid);pm.expect(b.ssv.userId).to.match(/^[0-9a-f]{64}$/);pm.expect(b.ssv.userId).to.not.include(pm.variables.get('entitledUserUuid'));pm.expect(b.claimUuid).to.not.equal(pm.variables.get('claim1'));pm.collectionVariables.set('claim2',b.claimUuid);});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{entitledAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/me/ad-rewards/{{adOfferUuid}}/claims"
+      }
+    },
+    {
       "name": "Complete claim 2",
       "event": [
         {
@@ -480,54 +480,6 @@
           }
         ],
         "url": "{{baseUrl}}/me/ad-rewards/claims/{{claim2}}/complete"
-      }
-    },
-    {
-      "name": "Daily limit is checked again at completion",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Third completion exceeds the limit (dev) or waits for SSV',()=>{const b=pm.response.json();pm.response.to.have.status(409);err(b,dev?'AD_REWARD_DAILY_LIMIT_EXCEEDED':'AD_REWARD_NOT_VERIFIED',409);});"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{entitledAccessToken}}"
-          }
-        ],
-        "url": "{{baseUrl}}/me/ad-rewards/claims/{{claim3}}/complete"
-      }
-    },
-    {
-      "name": "Limit-rejected claim stays rejected",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "const err=(b,code,status)=>{pm.expect(Object.keys(b).sort()).to.eql(['errorCode','errorName','statusCode','timestamp','path'].sort());pm.expect(b).to.include({errorCode:code,statusCode:status});};const dev=pm.variables.get('adRewardProvider')!=='admob';pm.test('Rejected claim cannot complete',()=>{const b=pm.response.json();pm.response.to.have.status(409);err(b,dev?'AD_REWARD_CLAIM_REJECTED':'AD_REWARD_NOT_VERIFIED',409);});"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{entitledAccessToken}}"
-          }
-        ],
-        "url": "{{baseUrl}}/me/ad-rewards/claims/{{claim3}}/complete"
       }
     },
     {

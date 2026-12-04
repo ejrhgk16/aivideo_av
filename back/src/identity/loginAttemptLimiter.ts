@@ -8,6 +8,7 @@ import {
 const defaults = {
   LOGIN_MAX_FAILURES: 5,
   LOGIN_IP_MAX_FAILURES: 20,
+  LOGIN_ACCOUNT_MAX_FAILURES: 20,
   LOGIN_FAILURE_WINDOW_SECONDS: 900,
 } as const;
 
@@ -21,7 +22,8 @@ function readLimit(config: ConfigService, name: keyof typeof defaults): number {
 }
 
 /**
- * Counts failed password logins per (IP + loginId) and per IP in a fixed window from the first failure.
+ * Counts failed password logins per (IP + loginId), per IP, and per loginId across all IPs (so guesses spread over
+ * many addresses still stop), each in a fixed window from the first failure.
  * With `REDIS_URL` the counters are shared by every API instance; without it they live in this process
  * (see createRateLimitStore).
  */
@@ -29,12 +31,14 @@ function readLimit(config: ConfigService, name: keyof typeof defaults): number {
 export class LoginAttemptLimiter implements OnModuleDestroy {
   private readonly maxFailures: number;
   private readonly ipMaxFailures: number;
+  private readonly accountMaxFailures: number;
   private readonly windowMs: number;
   private readonly store: RateLimitStore;
 
   constructor(config: ConfigService) {
     this.maxFailures = readLimit(config, 'LOGIN_MAX_FAILURES');
     this.ipMaxFailures = readLimit(config, 'LOGIN_IP_MAX_FAILURES');
+    this.accountMaxFailures = readLimit(config, 'LOGIN_ACCOUNT_MAX_FAILURES');
     this.windowMs = readLimit(config, 'LOGIN_FAILURE_WINDOW_SECONDS') * 1000;
     this.store = createRateLimitStore(
       config.get<string>('REDIS_URL'),
@@ -47,12 +51,20 @@ export class LoginAttemptLimiter implements OnModuleDestroy {
    * cannot all pass the limit while scrypt runs. Resolves 0 when counted; otherwise the seconds until this
    * IP + loginId may try again, and nothing is counted. Settle a counted attempt with recordSuccess or cancelAttempt.
    */
-  reserveAttempt(
+  async reserveAttempt(
     ip: string,
     loginId: string,
     now = Date.now(),
   ): Promise<number> {
-    return this.store.consume(
+    // The loginId-wide key has its own hash tag (it spans IPs), so it is a second script call. It is counted first and
+    // given back when the IP keys refuse, so a refused attempt is never counted anywhere.
+    const accountWait = await this.store.consume(
+      [{ key: loginIdKey(loginId), limit: this.accountMaxFailures }],
+      this.windowMs,
+      now,
+    );
+    if (accountWait > 0) return accountWait;
+    const ipWait = await this.store.consume(
       [
         { key: accountKey(ip, loginId), limit: this.maxFailures },
         { key: ipKey(ip), limit: this.ipMaxFailures },
@@ -60,9 +72,14 @@ export class LoginAttemptLimiter implements OnModuleDestroy {
       this.windowMs,
       now,
     );
+    if (ipWait > 0) await this.store.release([loginIdKey(loginId)], now);
+    return ipWait;
   }
 
-  /** A successful login resets its (IP + loginId) counter and is not counted against the IP. */
+  /**
+   * A successful login resets its (IP + loginId) counter and is not counted against the IP or the loginId. The
+   * loginId-wide counter keeps the other failures: one success from the owner does not clear guesses from elsewhere.
+   */
   async recordSuccess(
     ip: string,
     loginId: string,
@@ -70,11 +87,13 @@ export class LoginAttemptLimiter implements OnModuleDestroy {
   ): Promise<void> {
     await this.store.reset([accountKey(ip, loginId)]);
     await this.store.release([ipKey(ip)], now);
+    await this.store.release([loginIdKey(loginId)], now);
   }
 
   /** For errors that are not a credential failure (for example the DB is down). */
-  cancelAttempt(ip: string, loginId: string, now = Date.now()): Promise<void> {
-    return this.store.release([accountKey(ip, loginId), ipKey(ip)], now);
+  async cancelAttempt(ip: string, loginId: string, now = Date.now()): Promise<void> {
+    await this.store.release([accountKey(ip, loginId), ipKey(ip)], now);
+    await this.store.release([loginIdKey(loginId)], now);
   }
 
   onModuleDestroy(): Promise<void> {
@@ -85,6 +104,10 @@ export class LoginAttemptLimiter implements OnModuleDestroy {
 // `{ip}` is a Redis hash tag: both keys of one attempt land in the same Cluster slot, so one script can touch them.
 function accountKey(ip: string, loginId: string): string {
   return `account:{${ip}}:${loginId.trim().toLowerCase()}`;
+}
+
+function loginIdKey(loginId: string): string {
+  return `loginid:{${loginId.trim().toLowerCase()}}`;
 }
 
 function ipKey(ip: string): string {
