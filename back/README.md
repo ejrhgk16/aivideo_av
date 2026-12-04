@@ -247,6 +247,8 @@ test는 단위 테스트와 전체 HTTP suite를 실행한다. API 테스트는 
 
 운영 모드 확인: 서버를 `NODE_ENV=production`(개발 DB 연결 값·`DB_SYNCHRONIZE=false`·`WEB_CORS_ORIGINS=http://localhost:8081`·`ADMOB_REWARDED_AD_UNIT_IDS`·`TRUST_PROXY=loopback`을 직접 지정)으로 띄운 뒤 `$env:API_TEST_AD_REWARD_PROVIDER = 'admob'; npm --prefix back run test:api -- --suite economy --suite ad-rewards`를 실행한다. 클라이언트 완료 요청만으로는 포인트가 늘지 않아야 한다.
 
+GitHub Actions(`.github/workflows/ci.yml`)의 `back` job은 `npm ci` → build → lint(`--fix` 없음) → test:unit을 실행한다. `api` job은 MySQL 8 서비스 컨테이너·개발 seed·임시 JWT 값으로 서버를 띄워 `test:api`를 실행하지만 개발 S3 등 외부 설정이 없어 일부 suite가 실패할 수 있으므로 `continue-on-error`로 PR을 막지 않는다. DB 접속 값은 `CI_DB_PASSWORD`·`CI_DB_DATABASE` secret이 없으면 컨테이너 전용 기본값을 쓴다.
+
 Harness의 작업별 검사·최종 전체 검증은 [플랜 규칙](../_docs/plans/README.md#finish-검증)을 따른다.
 
 ### API suite
