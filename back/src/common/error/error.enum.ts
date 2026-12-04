@@ -36,4 +36,6 @@ export enum ErrorCodeEnum {
   AdRewardNotVerified = 'AD_REWARD_NOT_VERIFIED',
   AdRewardSsvInvalidSignature = 'AD_REWARD_SSV_INVALID_SIGNATURE',
   AdRewardSsvRejected = 'AD_REWARD_SSV_REJECTED',
+  GuardianConsentRequired = 'GUARDIAN_CONSENT_REQUIRED',
+  OnboardingRequired = 'ONBOARDING_REQUIRED',
 }

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
 import { Drama, Episode } from '../content/entities/index.js';
 import { User } from '../identity/entities/index.js';
+import { assertPaidFeatureAllowed } from '../identity/guardianConsent.js';
 import { EpisodeEntitlement, PointTransaction, Wallet } from './entities/index.js';
 import type {
   PointHistoryItemResponse,
@@ -127,6 +128,9 @@ export class PointService {
           availablePoints: wallet.availablePoints,
         };
       }
+
+      // Only a real charge is gated: free and already-owned episodes stay open to everyone.
+      assertPaidFeatureAllowed(user);
 
       const price = episode.pricePoints;
       if (wallet.availablePoints < price) {

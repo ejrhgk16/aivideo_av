@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   InvalidOnboardingInputException,
+  InvalidTokenException,
   OnboardingAlreadyCompletedException,
+  OnboardingRequiredException,
 } from '../../../src/common/error/error.customExceptions.js';
 import { User, UserTermsAgreement } from '../../../src/identity/entities/index.js';
 import { OnboardingController, assertRequiredAgreements, parseBirthDate } from '../../../src/identity/onboardingController.js';
@@ -78,12 +80,69 @@ describe('OnboardingService', () => {
     ]);
     expect(rows[0].agreedAt).toBe(rows[1].agreedAt);
     expect(update.set).toHaveBeenCalledWith(expect.objectContaining({ birthDate: '2000-01-01', onboardingCompletedAt: rows[0].agreedAt }));
-    expect(result).toEqual({ birthDate: '2000-01-01', onboardingCompletedAt: rows[0].agreedAt.toISOString() });
+    expect(result).toEqual({
+      birthDate: '2000-01-01',
+      onboardingCompletedAt: rows[0].agreedAt.toISOString(),
+      guardianConsent: { underAge: false, status: 'NONE', required: false },
+    });
   });
 
   it('refuses a second onboarding without writing', async () => {
     const { service, agreementRepo } = setup({ id: 9, onboardingCompletedAt: new Date() });
     await expect(service.complete('u', { birthDate: '2000-01-01' })).rejects.toBeInstanceOf(OnboardingAlreadyCompletedException);
     expect(agreementRepo.insert).not.toHaveBeenCalled();
+  });
+});
+
+describe('OnboardingService guardian consent', () => {
+  const now = new Date('2026-12-06T01:00:00.000Z');
+  const minor = {
+    id: 9, uuid: 'u', displayName: '민수', accountType: 'MEMBER', birthDate: '2016-05-05',
+    onboardingCompletedAt: new Date('2026-12-01T00:00:00.000Z'), guardianConsentStatus: 'NONE',
+  };
+
+  function setup(user: Record<string, unknown> | null) {
+    const userQuery = {
+      where: vi.fn().mockReturnThis(), andWhere: vi.fn().mockReturnThis(), setLock: vi.fn().mockReturnThis(),
+      getOne: vi.fn().mockResolvedValue(user),
+    };
+    const update = { update: vi.fn().mockReturnThis(), set: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(), execute: vi.fn() };
+    const userRepo = { createQueryBuilder: vi.fn((alias?: string) => alias ? userQuery : update) };
+    const manager = { getRepository: vi.fn(() => userRepo) };
+    const dataSource = { transaction: vi.fn(async (operation) => operation(manager)), getRepository: vi.fn(() => userRepo) };
+    return { service: new OnboardingService(dataSource as never), userQuery, update };
+  }
+
+  it('GET /me reports the consent state the app needs', async () => {
+    const { service } = setup(minor);
+    await expect(service.me('u', now)).resolves.toEqual({
+      uuid: 'u', displayName: '민수', accountType: 'MEMBER', birthDate: '2016-05-05', onboardingRequired: false,
+      guardianConsent: { underAge: true, status: 'NONE', required: true },
+    });
+    const { service: missing } = setup(null);
+    await expect(missing.me('u', now)).rejects.toBeInstanceOf(InvalidTokenException);
+  });
+
+  it('moves a minor from NONE to PENDING under a row lock', async () => {
+    const { service, userQuery, update } = setup(minor);
+    await expect(service.requestGuardianConsent('u', now))
+      .resolves.toEqual({ underAge: true, status: 'PENDING', required: true });
+    expect(userQuery.setLock).toHaveBeenCalledWith('pessimistic_write');
+    expect(update.set).toHaveBeenCalledWith(expect.objectContaining({ guardianConsentStatus: 'PENDING', guardianConsentUpdatedAt: now }));
+  });
+
+  it.each([
+    ['an adult', { birthDate: '2000-01-01' }, { underAge: false, status: 'NONE', required: false }],
+    ['a pending request', { guardianConsentStatus: 'PENDING' }, { underAge: true, status: 'PENDING', required: true }],
+    ['granted consent', { guardianConsentStatus: 'GRANTED' }, { underAge: true, status: 'GRANTED', required: false }],
+  ])('never writes for %s and can never grant', async (_name, overrides, expected) => {
+    const { service, update } = setup({ ...minor, ...overrides });
+    await expect(service.requestGuardianConsent('u', now)).resolves.toEqual(expected);
+    expect(update.execute).not.toHaveBeenCalled();
+  });
+
+  it('needs a finished onboarding (birth date) before a request', async () => {
+    const { service } = setup({ ...minor, birthDate: null, onboardingCompletedAt: null });
+    await expect(service.requestGuardianConsent('u', now)).rejects.toBeInstanceOf(OnboardingRequiredException);
   });
 });

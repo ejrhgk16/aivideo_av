@@ -115,9 +115,15 @@ export class LoginController {
     try {
       const refreshToken = readRefreshCookie(request);
       if (refreshToken !== null) await this.tokenService.logout(refreshToken);
-    } finally {
-      clearRefreshCookie(response);
+    } catch (error) {
+      // A token the server already rejects cannot restore a session, so the cookie is cleared as before.
+      // Any other failure (DB down, timeout) keeps the cookie: the session was not revoked, and clearing only the
+      // cookie would let the next reload look logged out while the server session stays alive. The client retries.
+      if (error instanceof InvalidTokenException) clearRefreshCookie(response);
+      throw error;
     }
+    // Reached only after the server session is revoked (or there was no cookie to revoke).
+    clearRefreshCookie(response);
   }
 
   private readRefreshToken(body: unknown): string {
