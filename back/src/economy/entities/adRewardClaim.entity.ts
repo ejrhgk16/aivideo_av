@@ -63,4 +63,8 @@ export class AdRewardClaim extends AuditedEntity {
 
   @Column({ name: 'completed_at', type: 'datetime', precision: 3, nullable: true })
   completedAt!: Date | null;
+
+  /** First time the app called complete while the claim was still STARTED; such a claim is not reused by start. */
+  @Column({ name: 'client_reported_at', type: 'datetime', precision: 3, nullable: true })
+  clientReportedAt!: Date | null;
 }

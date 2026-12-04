@@ -155,7 +155,9 @@ Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다.
 | 검색 `GET /dramas?q=…` (검색어가 있을 때만) | 60초 60번 | IP |
 | 소셜 로그인 `POST /auth/social/:provider/authorize`, `POST /auth/social/:provider` | 둘 합쳐 60초 30번 | IP |
 
-광고 보상은 사용자·상품마다 열린(시작했고 만료 전인 오늘의 `STARTED`) 시도를 하나만 둔다. 열린 시도가 있으면 시작 요청은 새로 만들지 않고 그 시도(같은 `claimUuid`·약속한 금액·남은 만료 시각)를 돌려준다. 이미 보여 준 광고의 SSV가 그 시도를 그대로 찾을 수 있게 하려는 것이다.
+광고 보상은 사용자·상품마다 열린 시도를 하나만 둔다. 열린 시도가 있으면 시작 요청은 새로 만들지 않고 그 시도(같은 `claimUuid`·약속한 금액·남은 만료 시각)를 돌려준다. 이미 보여 준 광고의 SSV가 그 시도를 그대로 찾을 수 있게 하려는 것이다. 열린 시도는 오늘의 `STARTED` 중 다음 둘을 모두 만족하는 것뿐이다(마이그레이션 `AddClaimClientReportedAt20261207000000`).
+- 앱이 아직 완료 요청을 보내지 않았다(`client_reported_at`이 비어 있음). 완료를 보낸 시도는 그 광고의 몫이라, SSV가 늦어 앱이 다시 광고를 보더라도 새 시도를 만든다(두 번째 광고가 첫 광고의 SSV로 닫힌 시도에 묶여 지급되지 않는 일을 막음).
+- 만료(30분)까지 5분 넘게 남았다. 곧 만료될 시도를 넘기면 광고를 다 본 뒤 만료돼 지급되지 않으므로 새 시도를 만든다.
 
 ## 광고 보상 설정
 
@@ -327,7 +329,7 @@ managed 모드는 `.env.development`를 읽고 명시적인 비어 있지 않은
 | suite | 추가 fixture·검증 |
 | --- | --- |
 | `content` | 유료 회차 대표 FULL의 기준 진행률 |
-| `ad-rewards` | 실행별 활성 보상(20P, 하루 2번)·비활성 보상·2시간 전에 시작한 만료 시도. 권한 사용자 지갑을 0으로 시작. `API_TEST_AD_REWARD_PROVIDER`(기본 `dev`)로 기대 동작을 고른다: `dev`는 완료 요청 2번만 지급(잔액 40, `AD_REWARD` 원장 2건, 시도 `COMPLETED` 2·`REJECTED` 1), `admob`은 완료 요청으로 지급하지 않음(`AD_REWARD_NOT_VERIFIED`, 잔액 0). 실제 서명이 필요한 SSV 지급·키 불일치·광고 단위·`transaction_id` 재사용은 단위 테스트(`test/unit/economy/adRewardVerifier.spec.ts`, `adRewardService.spec.ts`)가 로컬 ECDSA 키로 확인. 보상·시도는 실행 후 제거 |
+| `ad-rewards` | 실행별 활성 보상(20P, 하루 2번)·비활성 보상·2시간 전에 시작한 만료 시도. 권한 사용자 지갑을 0으로 시작. `API_TEST_AD_REWARD_PROVIDER`(기본 `dev`)로 기대 동작을 고른다: `dev`는 완료 요청 2번만 지급(잔액 40, `AD_REWARD` 원장 2건, 시도 `COMPLETED` 2·`REJECTED` 0), `admob`은 완료 요청으로 지급하지 않음(`AD_REWARD_NOT_VERIFIED`, 잔액 0). 실제 서명이 필요한 SSV 지급·키 불일치·광고 단위·`transaction_id` 재사용은 단위 테스트(`test/unit/economy/adRewardVerifier.spec.ts`, `adRewardService.spec.ts`)가 로컬 ECDSA 키로 확인. 보상·시도는 실행 후 제거 |
 | `drama-pagination` | 실행별 공개 작품 31개와 숨김·미래·미지정 공개 시각 작품, 전용 장르 2개 및 다중 장르 관계, 공개 프리뷰. 같은 공개 시각의 정렬·0/30/31 경계·필터·사용자별 저장 상태를 검사한 뒤 소유 데이터를 제거 |
 | `saved-videos` | HOME_FEATURED에 연결한 실행 전용 공개 드라마·복제 이미지·PREVIEW·무료/유료 FULL. 무료 회차의 두 번째 FULL과 PREVIEW 진행률로 영상별 분리를 검증. 저장할 유료 FULL은 미구매인지 사전 확인 |
 | `watch-history` | 공개 드라마를 복제해 FULL 31개·PREVIEW·대체/유료 FULL·poster-only/image-less PREVIEW·숨김/미래/종류 오류 데이터 생성. PUT으로 0/30/31 경계를 검사한 뒤 해당 실행 기록만 같은 과거 UTC로 바꿔 두 번째 pass에서 `video_id DESC` 동률 순서·인증/입력 검증 |

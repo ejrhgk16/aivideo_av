@@ -37,6 +37,8 @@ import {
 
 /** A started claim must be completed (client) or verified (SSV) within this window. */
 export const AD_REWARD_CLAIM_TTL_MS = 30 * 60 * 1000;
+/** start reuses an open claim only while this much time is left, so a whole ad still fits before it expires. */
+export const AD_REWARD_CLAIM_REUSE_MIN_REMAINING_MS = 5 * 60 * 1000;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 /** Korean calendar date used for the daily limit. */
@@ -260,8 +262,13 @@ export class AdRewardService {
         today,
       })
       .andWhere('claim.startedAt > :openSince', {
-        openSince: new Date(now.getTime() - AD_REWARD_CLAIM_TTL_MS),
+        openSince: new Date(
+          now.getTime() -
+            (AD_REWARD_CLAIM_TTL_MS - AD_REWARD_CLAIM_REUSE_MIN_REMAINING_MS),
+        ),
       })
+      // Once the app reported completion, that claim belongs to the ad already shown (its SSV may still be on the way).
+      .andWhere('claim.clientReportedAt IS NULL')
       .orderBy('claim.startedAt', 'DESC')
       .getOne();
     if (open) {
@@ -382,6 +389,17 @@ export class AdRewardService {
         .getOneOrFail();
       const rewardPoints = promisedRewardPoints(claim, offer);
       const now = new Date();
+      if (
+        source.kind === 'client' &&
+        claim.status === 'STARTED' &&
+        !claim.clientReportedAt
+      ) {
+        // Recorded whatever the decision below: start must not hand this claim to the next ad.
+        await manager
+          .getRepository(AdRewardClaim)
+          .update({ id: claim.id }, { clientReportedAt: now, updatedAt: now });
+        claim.clientReportedAt = now;
+      }
       const user = await manager
         .getRepository(User)
         .createQueryBuilder('user')
@@ -389,7 +407,7 @@ export class AdRewardService {
         .getOneOrFail();
       const blocked = paidFeatureBlock(user, now);
       if (blocked && claim.status !== 'COMPLETED') {
-        // Nothing is written: the claim stays STARTED, so it can still be paid once consent is granted in time.
+        // The claim stays STARTED (only clientReportedAt may be set), so it can still be paid once consent is granted in time.
         return {
           decision: blocked,
           claimUuid: claim.uuid,

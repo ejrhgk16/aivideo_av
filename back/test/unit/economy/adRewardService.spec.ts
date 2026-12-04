@@ -238,6 +238,7 @@ function createGrantFixture(options: { dev: boolean }) {
     claim: {
       id: 3, uuid: claimUuid, userId: 7, adRewardOfferId: 1, status: 'STARTED', rewardDateKst: kstDate(new Date()),
       rewardPoints: 20 as number | null, providerEventId: null as string | null, startedAt: new Date(),
+      clientReportedAt: null as Date | null,
     },
     offer: {
       id: 1, uuid: 'offer-1', rewardPoints: 20, dailyLimit: 5, isActive: true,
@@ -337,6 +338,27 @@ describe('AdRewardService grant transaction', () => {
     expect(state.transactions).toHaveLength(0);
   });
 
+  it('marks a claim the app reported but that is not paid yet, so start will not reuse it', async () => {
+    const { state, complete } = createGrantFixture({ dev: false });
+    await expect(complete({ kind: 'client', clientCompletionGrants: false }))
+      .resolves.toMatchObject({ decision: 'NOT_VERIFIED' });
+    expect(state.claim.status).toBe('STARTED');
+    expect(state.claim.clientReportedAt).toBeInstanceOf(Date);
+
+    // A repeated report keeps the first time; the late SSV still pays the same claim.
+    const first = state.claim.clientReportedAt;
+    await complete({ kind: 'client', clientCompletionGrants: false });
+    expect(state.claim.clientReportedAt).toBe(first);
+    await expect(complete(ssvSource('111'))).resolves.toMatchObject({ decision: 'GRANT' });
+  });
+
+  it('does not mark the claim on an SSV callback', async () => {
+    const { state, complete } = createGrantFixture({ dev: false });
+    state.user.birthDate = '2016-05-05';
+    await complete(ssvSource('111'));
+    expect(state.claim.clientReportedAt).toBeNull();
+  });
+
   it('pays nothing to a member who has not finished onboarding', async () => {
     const { state, complete } = createGrantFixture({ dev: true });
     state.user.onboardingCompletedAt = null;
@@ -421,11 +443,13 @@ describe('AdRewardService.startClaim', () => {
       expiresAt: '2026-12-06T01:20:00.000Z',
       ssv: { customData: 'claim-open' },
     });
-    // Only today's unexpired STARTED claim of this user and offer counts as open.
+    // Only today's STARTED claim of this user and offer that the app has not reported yet and that has at least
+    // 5 of its 30 minutes left counts as open.
     expect(claimFilters).toEqual(expect.arrayContaining([
       ['claim.userId = :userId AND claim.adRewardOfferId = :offerId', { userId: 7, offerId: 1 }],
       ['claim.status = :status AND claim.rewardDateKst = :today', { status: 'STARTED', today: '2026-12-06' }],
-      ['claim.startedAt > :openSince', { openSince: new Date('2026-12-06T00:30:00.000Z') }],
+      ['claim.startedAt > :openSince', { openSince: new Date('2026-12-06T00:35:00.000Z') }],
+      ['claim.clientReportedAt IS NULL', undefined],
     ]));
   });
 
