@@ -9,6 +9,7 @@ import { getAdRewardPlayer } from '@/features/economy/adRewardPlayer';
 import { useUser, type User } from '@/features/user/UserProvider';
 import { PointsScreen } from '@/screens/PointsScreen';
 import { palettes } from '@/common/theme/tokens';
+import { ApiError } from '@/common/http/api';
 
 jest.mock('@/features/economy/pointHistory', () => ({ getPointHistory: jest.fn() }));
 jest.mock('@/features/user/UserProvider', () => ({ useUser: jest.fn() }));
@@ -331,4 +332,22 @@ test('an ad reward error from the server is shown under the reward', async () =>
   await userEvent.setup().press(await screen.findByRole('button', { name: '광고 보고 20P 받기' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('네트워크 연결을 확인하고 다시 시도해 주세요.');
   view.unmount();
+});
+
+test('guardian consent denial shows the reason without showing an ad or crediting points', async () => {
+  jest.mocked(startAdRewardClaim).mockRejectedValueOnce(new ApiError(403, 'GUARDIAN_CONSENT_REQUIRED'));
+  const show = jest.fn();
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'sdk', show });
+  const session = makeSession(makeUser('user-a'), 1234, 1);
+  renderPoints(session, 'charge');
+  const watch = await screen.findByRole('button', { name: '광고 보고 20P 받기' });
+  // Opening the screen reconciles the current balance before the user requests a reward.
+  expect(session.setPoints).toHaveBeenCalledWith(1234);
+  jest.mocked(session.setPoints).mockClear();
+  await userEvent.setup().press(watch);
+  expect(await screen.findByRole('alert')).toHaveTextContent('보호자 동의가 필요해요.');
+  expect(startAdRewardClaim).toHaveBeenCalledWith('offer-1');
+  expect(show).not.toHaveBeenCalled();
+  expect(completeAdRewardClaim).not.toHaveBeenCalled();
+  expect(session.setPoints).not.toHaveBeenCalled();
 });

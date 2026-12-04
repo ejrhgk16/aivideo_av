@@ -105,6 +105,14 @@ describe('AccountScreen authentication entry', () => {
     expect(view.getPathname()).toBe('/account');
   });
 
+  test('보류된 웹 로그아웃을 계정 정보 없이 다시 시도할 수 있다', async () => {
+    const view = renderAccount(null);
+    view.setSession({ ...view.session, logoutPending: true });
+    expect(screen.queryByRole('button', { name: '로그인하고 시작하기' })).not.toBeOnTheScreen();
+    await userEvent.setup().press(screen.getByRole('button', { name: '로그아웃 다시 시도' }));
+    expect(view.session.logout).toHaveBeenCalledTimes(1);
+  });
+
   test('로그아웃 요청 실패를 안내하고 버튼을 다시 활성화한다', async () => {
     const { session } = renderAccount('MEMBER');
     jest.mocked(session.logout).mockRejectedValueOnce(new Error('Network error'));

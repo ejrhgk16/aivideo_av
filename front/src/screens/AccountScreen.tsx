@@ -13,7 +13,7 @@ export function AccountScreen() {
   const styles = useStyles();
   const colors = useColors();
   const router = useRouter();
-  const { user, points, isRestoring, subtitlesEnabled, setSubtitlesEnabled, logout } = useUser();
+  const { user, points, isRestoring, logoutPending, subtitlesEnabled, setSubtitlesEnabled, logout } = useUser();
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const handleLogout = async () => {
@@ -48,6 +48,12 @@ export function AccountScreen() {
   if (isRestoring) return <Page header={<AppTopBar />} scroll={false} contentStyle={styles.page}>
     <AppText weight="bold" accessibilityRole="header" style={styles.screenTitle}>내 정보</AppText>
     <LoadingState />
+  </Page>;
+
+  if (logoutPending) return <Page header={<AppTopBar />} contentStyle={styles.page}>
+    <AppText weight="bold" accessibilityRole="header" style={styles.screenTitle}>내 정보</AppText>
+    <AppText accessibilityRole="alert" style={styles.muted}>로그아웃 확인을 기다리고 있어요. 연결되면 자동으로 다시 시도해요.</AppText>
+    <Button label="로그아웃 다시 시도" variant="secondary" disabled={loggingOut} onPress={handleLogout} />
   </Page>;
 
   return <Page header={<AppTopBar />} contentStyle={styles.page}>

@@ -3,6 +3,7 @@ import { BackHandler, Text, TextInput } from 'react-native';
 import { act, screen, userEvent } from '@testing-library/react-native';
 import { router, Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
+import LegacyLoginRoute from '@/app/login';
 import AuthLoginRoute from '@/app/auth/login';
 import AuthOnboardingRoute from '@/app/auth/onboarding';
 import * as refreshTokenStorage from '@/common/storage/refreshTokenStorage';
@@ -99,6 +100,7 @@ function renderAuth(initialUrl: string, originTarget: '/auth/login' | '/auth/onb
         이전 화면에서 인증 열기
       </Text>
     ),
+    login: LegacyLoginRoute,
     'auth/login': AuthLoginRoute,
     'auth/onboarding': AuthOnboardingRoute,
   }, { initialUrl });
@@ -139,6 +141,17 @@ function expectNoAuthOrStorageSideEffects() {
 }
 
 describe('소셜 로그인 화면', () => {
+  test.each(['/login', '/login?loginId=example&password=test-only'])(
+    '이전 로그인 주소 %s에서 자격정보 전송 없이 소셜 로그인 화면을 연다',
+    async (url) => {
+      const view = renderAuth(url);
+      expect(await screen.findByRole('header', { name: 'peeka 로그인' })).toBeOnTheScreen();
+      expect(view.getPathnameWithParams()).toBe('/auth/login');
+      expect(mockBegin).not.toHaveBeenCalled();
+      expectNoAuthOrStorageSideEffects();
+    },
+  );
+
   test('별도 회원가입 없이 Google·카카오·네이버 로그인을 표시한다', () => {
     renderAuth('/auth/login');
     expect(screen.getByRole('header', { name: 'peeka 로그인' })).toBeOnTheScreen();

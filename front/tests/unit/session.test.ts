@@ -40,6 +40,24 @@ function fakeStorage(initial: string | null = 'refresh-old') {
   return { storage, calls, token: () => token };
 }
 
+// The native Jest preset has no browser storage. Cookie-mode tests share a
+// browser-like origin across clients and reset its storage between tests.
+let restoreLocalStorage: () => void;
+beforeEach(() => {
+  const original = Object.getOwnPropertyDescriptor(window, 'localStorage');
+  const values = new Map<string, string>();
+  Object.defineProperty(window, 'localStorage', { configurable: true, value: {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  } });
+  restoreLocalStorage = () => {
+    if (original) Object.defineProperty(window, 'localStorage', original);
+    else Reflect.deleteProperty(window, 'localStorage');
+  };
+});
+afterEach(() => restoreLocalStorage());
+
 function response(body: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
 }
@@ -694,23 +712,85 @@ test('Refresh 401 still clears memory and preserves its error when secure storag
   expect(client.getUserSessionState().sessionExpired).toBe(true);
 });
 
-test('ambiguous refresh failure blocks automatic reuse and preserves the stored token', async () => {
+test.each(['offline', '503'])('transient refresh failure (%s) cools down and can recover without replaying the original request', async failure => {
   let rotations = 0;
+  let online = false;
   const fetcher = (async (_url, init) => {
     if (init?.method === 'POST') {
       rotations += 1;
-      throw new Error('connection lost after request');
+      if (online) return response({ ...responseBody, accessToken: 'access-2', refreshToken: 'refresh-2' });
+      if (failure === '503') return response({}, 503);
+      throw new Error('offline');
     }
+    if ((init?.headers as Record<string, string>).Authorization === 'Bearer access-2') return response({ ok: true });
     return response({ errorCode: 'AUTH_INVALID_TOKEN' }, 401);
   }) as typeof fetch;
   const { storage, token } = fakeStorage(null);
   const client = createSessionClient({ baseUrl: 'http://localhost:3000', storage, fetcher, loginRequest: async () => responseBody });
   await client.initialize();
   await client.login({ loginId: 'admin', password: 'admin' });
-  await expect(client.apiRequest('/first', { auth: 'required' })).rejects.toThrow('connection lost');
-  await expect(client.apiRequest('/second', { auth: 'required' })).rejects.toThrow('unavailable until a new login');
+  await expect(client.apiRequest('/first', { auth: 'required' })).rejects.toThrow();
+  await expect(client.apiRequest('/second', { auth: 'required' })).rejects.toThrow();
   expect(rotations).toBe(1);
   expect(token()).toBe('refresh-1');
+  online = true;
+  await Promise.all([client.recover(), client.recover()]);
+  expect(rotations).toBe(2);
+  expect(token()).toBe('refresh-2');
+  await expect(client.apiRequest('/second', { auth: 'required' })).resolves.toEqual({ ok: true });
+});
+
+test('an offline launch restores the stored account on reconnect and stops retrying once restored', async () => {
+  const { storage, token } = fakeStorage();
+  let offline = true;
+  const fetcher = jest.fn(async () => {
+    if (offline) throw new Error('offline');
+    return response(responseBody);
+  });
+  const client = createSessionClient({ baseUrl: 'https://example.test', storage, fetcher });
+  await client.initialize();
+  expect(client.needsRecovery()).toBe(true);
+  expect(token()).toBe('refresh-old');
+  offline = false;
+  await client.recover();
+  await client.recover();
+  expect(client.getUserSessionState().user?.uuid).toBe(responseBody.uuid);
+  expect(client.needsRecovery()).toBe(false);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test('failed cookie logout stays locked after reload and retries only logout before another login', async () => {
+  const { storage } = fakeStorage(null);
+  let offline = false;
+  const paths: string[] = [];
+  const fetcher = (async (url) => {
+    const path = new URL(String(url)).pathname;
+    paths.push(path);
+    if (path === '/auth/logout') {
+      if (offline) throw new Error('offline');
+      return response(null, 204);
+    }
+    return response(responseBody);
+  }) as typeof fetch;
+  const options = { baseUrl: 'https://example.test', refreshTransport: 'cookie' as const, storage, fetcher };
+  const otherTab = createSessionClient(options);
+  const first = createSessionClient(options);
+  await otherTab.initialize();
+  await first.initialize();
+  offline = true;
+  await expect(first.logout()).rejects.toThrow('offline');
+  const reload = createSessionClient(options);
+  await reload.initialize();
+  expect(reload.getUserSessionState()).toMatchObject({ user: null, accessToken: null, logoutPending: true });
+  await expect(otherTab.apiRequest('/private', { auth: 'required' })).rejects.toMatchObject({ status: 401 });
+  await expect(reload.login({ loginId: 'new', password: 'password' })).rejects.toThrow('로그아웃');
+  offline = false;
+  await reload.recover();
+  expect(window.localStorage.getItem('peeka.logout:https://example.test')).toBeNull();
+  expect(reload.getUserSessionState()).toMatchObject({ user: null, logoutPending: false });
+  // A stale retry button in a different tab must not log out the next user.
+  await otherTab.logout();
+  expect(paths).toEqual(['/auth/refresh', '/auth/refresh', '/auth/logout', '/auth/logout', '/auth/logout']);
 });
 
 test('logout during token rotation revokes the rotated token without restoring user state', async () => {

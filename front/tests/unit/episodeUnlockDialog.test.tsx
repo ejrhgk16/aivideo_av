@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { Animated, Modal, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { ApiError } from '@/common/http/api';
@@ -6,14 +6,14 @@ import { getErrorMessage } from '@/common/http/errorMessages';
 import type { DramaContent } from '@/features/drama/dramaContent';
 import type { EpisodePurchaseResponse } from '@/features/economy/economyResponses';
 import { purchaseEpisode } from '@/features/economy/episodePurchase';
-import { completeAdRewardClaim, getAdRewardOffers, startAdRewardClaim } from '@/features/economy/adRewards';
+import { completeAdRewardClaim, getAdRewardOffers, getPointBalance, startAdRewardClaim } from '@/features/economy/adRewards';
 import { getAdRewardPlayer } from '@/features/economy/adRewardPlayer';
 import { useUser } from '@/features/user/UserProvider';
 import { EpisodeUnlockDialog } from '@/components/EpisodeUnlockDialog';
 
 jest.mock('@/features/economy/episodePurchase', () => ({ purchaseEpisode: jest.fn() }));
 jest.mock('@/features/economy/adRewards', () => ({
-  getAdRewardOffers: jest.fn(), startAdRewardClaim: jest.fn(), completeAdRewardClaim: jest.fn(),
+  getAdRewardOffers: jest.fn(), getPointBalance: jest.fn(), startAdRewardClaim: jest.fn(), completeAdRewardClaim: jest.fn(),
 }));
 jest.mock('@/features/economy/adRewardPlayer', () => ({ getAdRewardPlayer: jest.fn() }));
 jest.mock('@/common/http/errorMessages', () => ({ getErrorMessage: jest.fn(() => '요청에 실패했어요.') }));
@@ -106,6 +106,7 @@ beforeEach(() => {
   mockedGetErrorMessage.mockReturnValue('요청에 실패했어요.');
   // Builds without an ad player (production web) fall back to the points screen.
   jest.mocked(getAdRewardPlayer).mockReturnValue(null);
+  jest.mocked(getPointBalance).mockResolvedValue({ availablePoints: 30 });
   jest.mocked(getAdRewardOffers).mockResolvedValue({ offers: [{ uuid: 'offer-1', rewardPoints: 20, dailyLimit: 5, remainingToday: 3 }] });
   jest.spyOn(Animated, 'timing').mockImplementation((_value, _config) => ({
     start: (callback?: AnimationCallback) => { if (callback) animations.push(callback); },
@@ -212,6 +213,19 @@ test('purchase error stays during dismissal and a later episode opens with fresh
   } finally {
     restorePlatform();
   }
+});
+
+test('guardian consent denial leaves the episode locked and explains why the purchase failed', async () => {
+  mockedGetErrorMessage.mockImplementation(jest.requireActual<typeof import('@/common/http/errorMessages')>('@/common/http/errorMessages').getErrorMessage);
+  mockedPurchase.mockRejectedValueOnce(new ApiError(403, 'GUARDIAN_CONSENT_REQUIRED'));
+  const dialog = renderDialog();
+  await userEvent.setup().press(screen.getByRole('button', { name: '50P로 9화 열기' }));
+  expect(await screen.findByText('보호자 동의가 필요해요.')).toBeOnTheScreen();
+  expect(mockedPurchase).toHaveBeenCalledWith(episode.uuid);
+  expect(screen.getByText('120P')).toBeOnTheScreen();
+  expect(session.setPoints).not.toHaveBeenCalled();
+  expect(dialog.onPurchased).not.toHaveBeenCalled();
+  expect(dialog.onClose).not.toHaveBeenCalled();
 });
 
 test('Android completes charge after hidden commit and an interrupted fade does not dismiss', () => {
@@ -406,8 +420,11 @@ test('closing the simulated ad early grants nothing and a used-up daily limit fa
   for (let second = 0; second < 5; second += 1) act(() => { jest.advanceTimersByTime(1000); });
   await act(async () => { await Promise.resolve(); });
   expect(completeAdRewardClaim).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: '광고 보고 20P 받기' })).toBeOnTheScreen();
-  expect(dialog.onClose).not.toHaveBeenCalled();
+  expect(getPointBalance).toHaveBeenCalledTimes(1);
+  const nativeModal = modal();
+  finishAnimation();
+  if (Platform.OS !== 'android') fireEvent(nativeModal, 'dismiss');
+  expect(dialog.onClose).toHaveBeenCalledTimes(1);
   dialog.unmount();
 
   jest.mocked(getAdRewardOffers).mockResolvedValue({ offers: [{ uuid: 'offer-1', rewardPoints: 20, dailyLimit: 5, remainingToday: 0 }] });
@@ -415,6 +432,87 @@ test('closing the simulated ad early grants nothing and a used-up daily limit fa
   await act(async () => { await Promise.resolve(); });
   expect(screen.getByText('오늘 받을 수 있는 광고 보상을 모두 받았어요.')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '포인트 확인하기' })).toBeOnTheScreen();
+});
+
+test('two taps in one render start one claim, and dismissing a pending claim prevents a late ad', async () => {
+  let resolveClaim!: (claim: Awaited<ReturnType<typeof startAdRewardClaim>>) => void;
+  jest.mocked(startAdRewardClaim).mockReturnValueOnce(new Promise((resolve) => { resolveClaim = resolve; }));
+  const show = jest.fn();
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'sdk', show });
+  session = makeSession({ points: 30 });
+  mockedUseUser.mockReturnValue(session);
+  const dialog = renderDialog();
+  const button = await screen.findByRole('button', { name: '광고 보고 20P 받기' });
+  act(() => { fireEvent.press(button); fireEvent.press(button); });
+  expect(startAdRewardClaim).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: '닫기' })).toBeEnabled();
+  fireEvent.press(screen.getByRole('button', { name: '닫기' }));
+  await act(async () => {
+    resolveClaim({ claimUuid: 'claim', offerUuid: 'offer-1', rewardPoints: 20, expiresAt: '', ssv: { userId: 'u', customData: 'claim' } });
+  });
+  expect(getPointBalance).toHaveBeenCalledTimes(1);
+  expect(show).not.toHaveBeenCalled();
+  expect(completeAdRewardClaim).not.toHaveBeenCalled();
+  expect(dialog.onPurchased).not.toHaveBeenCalled();
+});
+
+test('dismissing an in-flight purchase refreshes after settlement and never opens the episode', async () => {
+  let settle!: (result: EpisodePurchaseResponse) => void;
+  mockedPurchase.mockReturnValueOnce(new Promise((resolve) => { settle = resolve; }));
+  jest.mocked(getPointBalance).mockResolvedValue({ availablePoints: 75 });
+  const dialog = renderDialog();
+  fireEvent.press(screen.getByRole('button', { name: '50P로 9화 열기' }));
+  expect(screen.getByRole('button', { name: '닫기' })).toBeEnabled();
+  fireEvent.press(screen.getByRole('button', { name: '닫기' }));
+  const nativeModal = modal();
+  finishAnimation();
+  if (Platform.OS !== 'android') fireEvent(nativeModal, 'dismiss');
+  expect(dialog.onClose).toHaveBeenCalledTimes(1);
+  expect(getPointBalance).not.toHaveBeenCalled();
+  await act(async () => { settle({ episodeUuid: episode.uuid, entitlementUuid: 'entitlement', chargedPoints: 50, availablePoints: 70 }); });
+  expect(getPointBalance).toHaveBeenCalledTimes(1);
+  expect(session.setPoints).toHaveBeenCalledWith(75);
+  expect(session.setPoints).not.toHaveBeenCalledWith(70);
+  expect(dialog.onPurchased).not.toHaveBeenCalled();
+});
+
+test('dismissing verification ignores its late response and refreshes the authoritative balance', async () => {
+  let verify!: (claim: Awaited<ReturnType<typeof completeAdRewardClaim>>) => void;
+  jest.mocked(startAdRewardClaim).mockResolvedValueOnce({
+    claimUuid: 'claim', offerUuid: 'offer-1', rewardPoints: 20, expiresAt: '', ssv: { userId: 'u', customData: 'claim' },
+  });
+  jest.mocked(completeAdRewardClaim).mockReturnValueOnce(new Promise((resolve) => { verify = resolve; }));
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'sdk', show: jest.fn().mockResolvedValue('earned') });
+  jest.mocked(getPointBalance).mockResolvedValueOnce({ availablePoints: 55 });
+  session = makeSession({ points: 30 });
+  mockedUseUser.mockReturnValue(session);
+  const dialog = renderDialog();
+  fireEvent.press(await screen.findByRole('button', { name: '광고 보고 20P 받기' }));
+  expect(await screen.findByRole('button', { name: '포인트 받는 중…' })).toBeDisabled();
+  fireEvent.press(screen.getByRole('button', { name: '닫기' }));
+  const nativeModal = modal();
+  finishAnimation();
+  if (Platform.OS !== 'android') fireEvent(nativeModal, 'dismiss');
+  expect(dialog.onClose).toHaveBeenCalledTimes(1);
+  await act(async () => { verify({ claimUuid: 'claim', status: 'COMPLETED', rewardPoints: 20, availablePoints: 50 }); });
+  expect(session.setPoints).toHaveBeenCalledTimes(1);
+  expect(session.setPoints).toHaveBeenCalledWith(55);
+  expect(mockedPurchase).not.toHaveBeenCalled();
+});
+
+test('a dismissed dialog does not apply a balance response to a different session', async () => {
+  let currentVersion = 0;
+  let balance!: (value: { availablePoints: number }) => void;
+  jest.mocked(getPointBalance).mockReturnValueOnce(new Promise((resolve) => { balance = resolve; }));
+  session = makeSession({ isCurrentSession: (version) => currentVersion === version });
+  mockedUseUser.mockReturnValue(session);
+  renderDialog();
+  fireEvent.press(screen.getByRole('button', { name: '닫기' }));
+  await act(async () => { await Promise.resolve(); });
+  expect(getPointBalance).toHaveBeenCalledTimes(1);
+  currentVersion += 1;
+  await act(async () => { balance({ availablePoints: 99 }); });
+  expect(session.setPoints).not.toHaveBeenCalled();
 });
 
 test('keyboard presses within 0.8s of opening are ignored while touch presses are accepted at once', async () => {

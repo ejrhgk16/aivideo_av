@@ -795,7 +795,7 @@ test('end card offers an ad reward to a member without enough points and applies
   const player = jest.mocked(getAdRewardPlayer).mock.results[0].value as { show: jest.Mock };
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   expect(session.setPoints).toHaveBeenCalledWith(30);
-  expect(player.show).toHaveBeenCalledWith({ userId: 'hash', customData: 'claim-1' });
+  expect(player.show).toHaveBeenCalledWith({ userId: 'hash', customData: 'claim-1' }, expect.objectContaining({ aborted: false }));
   expect(completeAdRewardClaim).toHaveBeenCalledWith('claim-1');
   expect(short.view.getPathname()).toBe('/episode/episode-1');
 });

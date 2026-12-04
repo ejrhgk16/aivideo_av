@@ -1,3 +1,5 @@
+import { withRequestTimeout } from './requestTimeout';
+
 export type AuthMode = 'public' | 'optional' | 'required';
 
 export type ApiRequestOptions = {
@@ -68,16 +70,18 @@ export function createApiClient({ baseUrl, fetcher = fetch, session }: ApiClient
     if (options.json !== undefined) headers['Content-Type'] = 'application/json';
     Object.assign(headers, options.headers);
     if (accessToken !== null) headers.Authorization = `Bearer ${accessToken}`;
-    const response = await fetcher(`${root}${path}`, {
-      method: options.method ?? 'GET',
-      headers,
-      ...(options.json === undefined ? {} : { body: JSON.stringify(options.json) }),
-      ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+    return withRequestTimeout(async (signal) => {
+      const response = await fetcher(`${root}${path}`, {
+        method: options.method ?? 'GET',
+        headers,
+        signal,
+        ...(options.json === undefined ? {} : { body: JSON.stringify(options.json) }),
+        ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+      });
+      if (!response.ok) throw await readApiError(response);
+      if (response.status === 204) return undefined as T;
+      return await response.json() as T;
     });
-
-    if (!response.ok) throw await readApiError(response);
-    if (response.status === 204) return undefined as T;
-    return await response.json() as T;
   }
 
   async function request<T>(path: string, options: ApiRequestOptions): Promise<T> {

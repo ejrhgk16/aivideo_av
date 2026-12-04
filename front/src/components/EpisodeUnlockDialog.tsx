@@ -7,6 +7,7 @@ import { createThemedStyles, useColors } from '@/common/theme/theme';
 import { radius, spacing, textSizes } from '@/common/theme/tokens';
 import type { DramaContent } from '@/features/drama/dramaContent';
 import { purchaseEpisode } from '@/features/economy/episodePurchase';
+import { getPointBalance } from '@/features/economy/adRewards';
 import { adRewardBusyLabel, useAdReward } from '@/features/economy/useAdReward';
 import { useUser } from '@/features/user/UserProvider';
 
@@ -39,6 +40,8 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
   const { user, points, setPoints, sessionVersion, isCurrentSession, sessionExpired } = useUser();
   const inFlight = useRef(false);
   const purchaseRequest = useRef(0);
+  const pendingPurchase = useRef<ReturnType<typeof purchaseEpisode> | null>(null);
+  const dismissed = useRef(false);
   const sessionExpiredRef = useRef(sessionExpired);
   sessionExpiredRef.current = sessionExpired;
   const closing = useRef(false);
@@ -94,8 +97,8 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     setAwaitingDismiss(false);
     setClosingDisplay(null);
     onClose();
-    if (action.kind === 'purchase' && isCurrentSession(action.version)) onPurchased(action.episode);
-    if (action.kind === 'charge') onCharge();
+    if (!dismissed.current && action.kind === 'purchase' && isCurrentSession(action.version)) onPurchased(action.episode);
+    if (!dismissed.current && action.kind === 'charge') onCharge();
   };
 
   const beginClose = (action: CloseAction, force = false) => {
@@ -124,6 +127,7 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     if (episode === null && previousEpisode.current !== null) beginClose({ kind: 'dismiss' }, true);
     if (episode !== null && previousEpisode.current === null) {
       openedAt.current = Date.now();
+      dismissed.current = false;
       closing.current = false;
       pendingAction.current = null;
       hiddenReady.current = false;
@@ -184,9 +188,26 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
   };
 
   const close = () => {
-    // The development ad simulation can be closed early (no reward); a real ad flow finishes first.
-    if (ad.phase === 'watching' && ad.simulated) ad.cancel();
-    else if (!adBusy) beginClose({ kind: 'dismiss' });
+    if (dismissed.current) return;
+    dismissed.current = true;
+    const verification = ad.cancel();
+    const purchase = pendingPurchase.current;
+    pendingPurchase.current = null;
+    const requestId = ++purchaseRequest.current;
+    const version = sessionVersion;
+    inFlight.current = false;
+    setPurchasing(false);
+    beginClose({ kind: 'dismiss' });
+    if (user) {
+      const refreshBalance = async () => {
+        // The purchase can already have been committed, even when its response is still in flight.
+        await Promise.allSettled([purchase, verification]);
+        if (!isCurrentSession(version) || requestId !== purchaseRequest.current) return;
+        const balance = await getPointBalance();
+        if (mounted.current && isCurrentSession(version) && requestId === purchaseRequest.current) setPoints(balance.availablePoints);
+      };
+      void refreshBalance().catch(() => undefined);
+    }
   };
 
   const purchase = async () => {
@@ -199,7 +220,9 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     setPurchaseError(null);
     latestDisplay.current = { ...latestDisplay.current, error: null, buttonLabel: '여는 중…' };
     try {
-      const result = await purchaseEpisode(selectedEpisode.uuid);
+      const request = purchaseEpisode(selectedEpisode.uuid);
+      pendingPurchase.current = request;
+      const result = await request;
       if (!mounted.current || !isCurrentSession(version) || requestId !== purchaseRequest.current) return;
       beginClose({ kind: 'purchase', episode: selectedEpisode, version });
       setPoints(result.availablePoints);
@@ -211,6 +234,7 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
       }
     } finally {
       if (mounted.current && requestId === purchaseRequest.current) {
+        pendingPurchase.current = null;
         inFlight.current = false;
         setPurchasing(false);
       }
@@ -221,7 +245,10 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     // 창을 연 Enter가 그대로 포인트를 쓰지 않게, 창이 열린 직후의 키보드 입력은 버린다.
     if (isKeyboardPress(event) && Date.now() - openedAt.current < KEYBOARD_PRESS_GUARD_MS) return;
     if (canPurchase) void purchase();
-    else if (ad.canWatch) void ad.watch();
+    else if (ad.canWatch) {
+      purchaseRequest.current += 1;
+      void ad.watch();
+    }
     else beginClose({ kind: 'charge' });
   };
 
@@ -231,7 +258,7 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
       onRequestClose={close} statusBarTranslucent>
       <Animated.View style={[styles.backdrop, { opacity }]}>
         <View style={styles.dialog} accessibilityRole="alert" accessibilityLabel={display.title}>
-          <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="닫기" disabled={purchasing || (adBusy && !(ad.phase === 'watching' && ad.simulated)) || isClosing} onPress={close}>
+          <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="닫기" onPress={close}>
             <Icon name="x" size={20} color={colors.muted} />
           </Pressable>
           <Peeka slot={display.canOpen ? 'loading' : 'locked'} size={88} />
