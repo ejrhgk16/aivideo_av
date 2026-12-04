@@ -13,7 +13,8 @@ AI DRAMA 관리자 웹. Next.js(App Router)이며 백엔드와 같은 MySQL DB(`
 | `/projects/[projectId]` | 프로젝트 상세와 캠페인 표. `projectId`는 작품 uuid |
 | `/campaigns/[campaignId]` | 캠페인 대시보드. `campaignId`는 회차 uuid |
 | `/upload` | 새 프로젝트 또는 기존 프로젝트에 캠페인 저장. `?projectId=`로 프로젝트를 고른다 |
-| `/ad-rewards` | 광고 보상(`ad_reward_offers`) 목록과 보상 포인트·하루 횟수·활성 여부 수정 |
+| `/ad-rewards` | 광고 보상(`ad_reward_offers`) 목록과 보상 포인트·하루 횟수·활성 여부, Android·iOS 광고 단위 수정 |
+| `/guardian-consents` | 보호자 동의. 보호자 확인 대기(PENDING) 회원 목록과 증빙 메모를 남긴 동의 확인(GRANTED) 처리, 최근 처리 기록 |
 
 - 작품·회차·장르·제작사는 DB 실데이터다. 노출수·조회수·비율·이탈 곡선은 수집 테이블이 없어 `src/lib/sampleMetrics.ts`가 회차 uuid와 날짜로 만든 예시 숫자이며, 화면에 `샘플 지표`로 표시한다. 샘플 조회율은 정의(빼꼼 노출 뒤 24시간 내 전환)와 달리 조회수 ÷ 노출수로 근사하고, 작품 노출수는 회차별 샘플 노출의 합이다.
 - 노출수·조회율은 작품 단위라 목록과 프로젝트 KPI에만 둔다. 캠페인 화면과 프로젝트의 캠페인 표에는 없다.
@@ -59,8 +60,21 @@ AI DRAMA 관리자 웹. Next.js(App Router)이며 백엔드와 같은 MySQL DB(`
 
 - 앱의 "광고 보고 {N}P 받기" 보상을 보여 주고 고친다. 코드(`AD_REWARD_DEFAULT` 등)는 바꿀 수 없다. 행은 백엔드 마이그레이션 `SeedAdRewardOffers20261205000000`이 넣는다.
 - 보상 포인트는 1~10,000, 하루 횟수는 1~100 정수다(DB는 둘 다 0보다 커야 한다). 벗어나면 입력란 아래 오류로 거절한다.
-- 저장은 서버 액션 `saveAdRewardOffer`(운영자 확인 → 입력 재검사 → 한 트랜잭션에서 `ad_reward_offers` 수정과 `ad_reward_offer_changes` 기록)이다. 기록에는 운영자 `users.id`, 이전 값·새 값, 시각(`created_at`)이 남는다. 바뀐 값이 없으면 저장하지 않는다. 앱 API(`GET /me/ad-rewards`)에는 바로 반영된다.
-- **보상 포인트를 바꾸면 AdMob 콘솔에서 광고 단위의 보상 수량도 같은 값으로 바꾼다.** AdMob SSV의 보상 수량이 `reward_points`와 다르면 백엔드가 지급을 거절한다. 앱은 플랫폼마다 광고 단위 하나를 쓰므로 그 보상 수량과 다른 보상은 꺼 둔다. 자세한 내용은 [백엔드 광고 보상 설정](../back/README.md#광고-보상-설정).
+- 상품마다 **Android·iOS 광고 단위**(`ad_unit_id_android`·`ad_unit_id_ios`)를 따로 넣는다. AdMob 보상형 광고 단위 ID 중 `ca-app-pub-` + 숫자 16자리 + `/` + 숫자 10자리만 받고, 앱 ID(`ca-app-pub-…~…`)나 다른 형식은 입력란 오류로 거절한다. 비우면 그 플랫폼에는 이 상품이 나오지 않는다(NULL로 저장).
+- **활성인데 광고 단위가 하나도 없는 상품**은 화면에 빨간 경고로 표시한다. AdMob에서는 그 상품이 보상형 광고로 나오지 않고 앱에도 노출되지 않으므로(`adRewardService.offerHasAdUnitSql`), 광고 단위를 넣거나 활성을 끈다.
+- 저장은 서버 액션 `saveAdRewardOffer`(운영자 확인 → 입력 재검사 → 한 트랜잭션에서 `ad_reward_offers` 수정과 `ad_reward_offer_changes` 기록)이다. 기록에는 운영자 `users.id`, 이전 값·새 값, **광고 단위 전후 값**(`previous_ad_unit_id_android`·`ad_unit_id_android`·`previous_ad_unit_id_ios`·`ad_unit_id_ios`), 시각(`created_at`)이 남는다. 바뀐 값이 없으면 저장하지 않는다. 앱 API(`GET /me/ad-rewards`)에는 바로 반영된다.
+- **보상 포인트를 바꾸면 확인창이 뜨고**, AdMob 콘솔에서 그 상품의 광고 단위에 설정한 보상 금액도 같은 값으로 바꿔야 한다. AdMob SSV의 보상 수량이 `reward_points`와 다르면 백엔드가 지급을 거절한다. 확인창 문구는 `rewardPointsConfirmMessage`(`src/lib/adRewardValidation.ts`)다. 자세한 내용은 [백엔드 광고 보상 설정](../back/README.md#광고-보상-설정).
+
+## 보호자 동의
+
+만 14세 미만 회원은 보호자 동의(`users.guardian_consent_status = 'GRANTED'`) 전까지 포인트 구매·광고 보상을 쓸 수 없다(백엔드 `src/identity/guardianConsent.ts`). 이 화면은 운영자가 그 동의를 기록하는 곳이다.
+
+- 앱 온보딩에서 보호자 확인을 요청해 `PENDING`이 된 회원 중 `status = 'ACTIVE'`인 행만 나온다(`listPendingGuardianConsents`). 생년월일과 만 나이(KST, 백엔드와 같은 규칙)를 함께 보여 주고, 이미 만 14세 이상이면 처리 전에 경고한다.
+- 처리는 **증빙 메모 필수**(1~500자, `guardian_consent_changes.evidence_note` 길이)이고 확인창을 한 번 거친다. 메모에는 누가(보호자 관계·이름)·어떻게(통화·문자·서면 등)·무엇을 확인했는지 적는다.
+- `grantGuardianConsent`가 [백엔드 README 출시 배포 절차 2번](../back/README.md)의 두 문장을 **한 트랜잭션**으로 실행한다: 회원 행을 `FOR UPDATE`로 잠그고 화면에 보였던 상태와 같은지 확인 → 조건부 `UPDATE … WHERE uuid = ? AND guardian_consent_status IN ('NONE', 'PENDING')`의 바뀐 행이 정확히 1개인지 확인(아니면 롤백) → `guardian_consent_changes`에 `user_id`·`operator_user_id`·`previous_status`·`status`·`evidence_note` INSERT. 기록 INSERT가 실패하면 동의 변경도 롤백한다(기록 없는 동의 없음).
+- 이 화면은 되돌리는 처리(GRANTED → PENDING)를 두지 않는다. 잘못 처리했으면 기록을 지우지 말고 별도로 남겨 확인한다. 직접 SQL은 화면을 쓸 수 없는 비상시에만 쓴다.
+- 최근 처리 20건을 `guardian_consent_changes`에서 읽어 시각·회원·이전→이후 상태·증빙 메모·처리자로 보여 준다(`listGuardianConsentChanges`).
+- DB 계정 권한은 아래 [DB 계정](#db-계정)의 마지막 두 GRANT(동의 칼럼 3개 컬럼 단위 UPDATE, `guardian_consent_changes` SELECT·INSERT)가 필요하다. 마이그레이션 `AddAdUnitChangesAndGuardianConsentChanges20261208000000` 뒤에 실행한다.
 
 ## 환경·실행
 
