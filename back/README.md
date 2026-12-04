@@ -24,7 +24,8 @@ npm --prefix back run start:dev
 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 로그인 |
 | `SOCIAL_REDIRECT_URIS` | 허용 redirect URI 쉼표 목록. 미설정 시 `development`·`test`는 `http://localhost:8081/auth/callback,http://localhost:3000/auth/social/callback`, 그 밖(미지정 포함)은 빈 목록 |
 | `LOGIN_MAX_FAILURES`, `LOGIN_IP_MAX_FAILURES`, `LOGIN_FAILURE_WINDOW_SECONDS` | 비밀번호 로그인 실패 제한. 기본 5회(IP+아이디)·20회(IP)·900초. [로그인 시도 제한](../_docs/api/01-identity/login.md#로그인-시도-제한) |
-| `TRUST_PROXY` | Express `trust proxy`. 요청 제한(로그인 시도, 재생 세션 발급, 분석 이벤트)이 보는 클라이언트 IP를 정한다. **미설정·`false`(기본)**: 직접 연결한 주소를 쓰고 `X-Forwarded-For`를 무시한다(위조 불가, 로컬·프록시 없는 배포). 로드밸런서·CDN 뒤에 배포하면 모든 요청이 그 주소로 보여 IP 한도를 모두가 나눠 쓰므로 운영에서는 반드시 설정한다: 신뢰할 프록시 수(예: 플랫폼 로드밸런서 하나면 `1`) 또는 프록시 주소·대역 쉼표 목록(`loopback`, `10.0.0.0/8` 등). `true`는 클라이언트가 보낸 값을 믿게 되므로 시작을 거부한다. 판단은 `src/common/http/clientIp.ts` |
+| `TRUST_PROXY` | Express `trust proxy`. 요청 제한(로그인 시도, 재생 세션 발급, 분석 이벤트)이 보는 클라이언트 IP를 정한다. 신뢰할 프록시 수(예: 플랫폼 로드밸런서 하나면 `1`) 또는 프록시 주소·대역 쉼표 목록(`loopback`, `10.0.0.0/8` 등). **`development`·`test` 밖(미지정 포함)에서는 필수**: 비거나 `false`·`0`이면 서버 시작(`main.ts`) 때 무엇을 넣을지 알려 주는 오류로 멈춘다. 로드밸런서 뒤에서 비워 두면 모든 요청이 그 주소로 보여 IP 한도를 모두가 나눠 쓰기 때문이다. 로컬 개발에서 비우면 직접 연결한 주소를 쓰고 `X-Forwarded-For`를 무시한다. 프록시 없이 직접 여는 배포는 `loopback`(직접 연결한 주소가 그대로 쓰임). `true`는 클라이언트가 보낸 값을 믿게 되므로 시작을 거부한다. CLI(마이그레이션·`analytics:daily`·`content:publish-due`·`db:hash-passwords`)는 검사하지 않는다. 판단은 `src/common/http/clientIp.ts`, 시작 검사는 `src/common/runtimeEnv.ts`의 `assertProductionConfig` |
+| `REDIS_URL` | 선택. 넣으면 로그인 실패 횟수를 Redis에 두어 서버 여러 대가 같은 횟수를 본다(`redis://[:비밀번호@]호스트:6379`, TLS는 `rediss://`). 비우면 서버 메모리. 재생 세션·분석 이벤트 한도는 값과 상관없이 메모리. Redis가 끊기면 로그인을 막지 않고 그동안 서버별 메모리로 세며 오류 로그를 한 번 남긴다. [로그인 시도 제한](../_docs/api/01-identity/login.md#로그인-시도-제한) |
 | `SOCIAL_NATIVE_RETURN_URI` | 네이티브 중계 후 앱으로 돌아갈 주소. 기본 `aivideo-av://auth/callback` |
 | `AD_REWARD_PROVIDER` | 광고 보상 확인 방식. `admob`(AdMob SSV 콜백이 검증될 때만 지급) 또는 `dev`(앱의 완료 요청만으로 지급). 미설정이면 `development`는 `dev`, 그 밖(미지정 포함)은 `admob`. `dev`는 `NODE_ENV=development`에서만 허용하며 다른 환경에서 지정하면 서버가 시작하지 않는다. [광고 보상](../_docs/api/05-economy/ad-rewards.md) |
 | `ADMOB_REWARDED_AD_UNIT_IDS` | SSV를 받을 AdMob 보상형 광고 단위 ID 쉼표 목록(`ca-app-pub-…/123` 또는 `/` 뒤 숫자). 운영 필수. 비우면 모든 SSV 지급을 거절하고 시작 시 경고 |
@@ -47,7 +48,8 @@ DB 저장·비교와 API 전달은 UTC다. 세션 시간대·드라이버·기�
 | --- | --- | --- |
 | 1 | 배포 브랜치 | 운영은 `main`에서만 빌드·배포한다. `dev`는 통합 브랜치이며 `dev` → `main` PR 병합 후 `main`에서 build·lint·test가 통과한 커밋만 배포한다 |
 | 2 | `NODE_ENV=production` | 프로세스 환경에 명시한다. 미지정도 운영으로 취급하지만 명시를 필수로 운영한다. `development`면 가짜 소셜 로그인·개발용 광고 보상·`DB_SYNCHRONIZE`가 켜진다 |
-| 3 | `TRUST_PROXY` (백엔드·관리자 각각) | 로드밸런서·CDN 뒤면 신뢰할 프록시 수 또는 프록시 대역. 로드밸런서 하나 뒤에 두는 흔한 배포는 `1`, 로드밸런서 앞에 CDN이 하나 더 있으면 `2`. 백엔드 환경과 관리자 환경([관리자 README](../admin/README.md#로그인)) 모두에 그 서버 앞 프록시 기준으로 넣는다. 비우면 모든 사용자가 같은 IP로 보여 백엔드는 로그인·재생 세션·분석 이벤트 IP 한도를, 관리자는 로그인 실패 한도를 함께 쓴다(관리자는 아이디 하나에 5회 틀리면 모든 운영자가 그 아이디로 15분간 못 들어온다). 숫자는 실제 프록시 수보다 크면 위조 주소를 믿게 되므로 크게 잡지 않는다. 서버는 프록시를 거쳐서만 열리게 한다. `true`는 백엔드 시작·관리자 첫 로그인에서 거부 |
+| 3 | `TRUST_PROXY`(백엔드)·`ADMIN_TRUST_PROXY`(관리자) | 두 서버 모두 **서버 시작 때 검사해 비어 있으면 시작하지 않는다**. 먼저 배포 구조에서 각 서버 앞 프록시 수(로드밸런서·CDN 홉 수)를 확인하고 그 서버 기준 값을 넣는다: 로드밸런서 하나 뒤면 `1`, 로드밸런서 앞에 CDN이 하나 더 있으면 `2`, 또는 프록시 주소·대역 쉼표 목록. 구조가 확정되지 않았으면 `1`로 시작한다. **실제보다 큰 숫자는 클라이언트가 `X-Forwarded-For`로 아무 IP나 지어내 IP 한도를 피하게 하므로 크게 잡지 않는다.** 배포 직후 확인: 테스트 아이디로 일부러 로그인을 틀려 한도(아이디당 5회)에 걸리게 하고, 서버 로그의 `Login attempt limit reached for client IP …`(관리자는 `Admin login attempt limit reached …`)가 내 공인 IP인지 본다. 로드밸런서 사설 주소가 찍히면 값이 작고, 내가 지어 보낸 `X-Forwarded-For` 값이 찍히면 값이 크다. 서버는 프록시를 거쳐서만 열리게 한다. `true`·`0`·`false`는 거부. [관리자 로그인](../admin/README.md#로그인) |
+| 3-1 | `REDIS_URL`(선택) | 백엔드를 여러 대 띄우면 넣는다. 없으면 로그인 실패 횟수를 서버마다 따로 세어 실제 한도가 대수만큼 늘어난다. 재생 세션·분석 이벤트 한도는 Redis를 쓰지 않는다 |
 | 4 | JWT 키 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`을 개발과 다른 무작위 값으로. [인증 문서](../_docs/api/00-overview/authentication.md) |
 | 5 | AWS·S3 | `AWS_REGION`, `S3_BUCKET`, 자격 증명(액세스 키 또는 IAM 역할, `s3:GetObject`). 버킷은 비공개 유지. 버킷 CORS에 앱 origin `GET`·`HEAD`, 관리자 origin `PUT`·`GET`·`HEAD` 허용(아래 JSON). 관리자에는 별도 IAM 자격 증명(`dramas/*`에 `s3:PutObject`·`s3:GetObject`·`s3:DeleteObject`, [관리자 README](../admin/README.md#환경실행))과 같은 `AWS_REGION`·`S3_BUCKET`을 넣는다. 없으면 재생 API 503, 관리자 업로드 실패 |
 | 6 | 소셜 로그인 키 | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`(`KAKAO_CLIENT_SECRET`은 활성화 시), `NAVER_CLIENT_ID`/`NAVER_CLIENT_SECRET`. 키가 없는 제공자는 운영에서 503(가짜 제공자는 개발 전용) |
@@ -243,7 +245,7 @@ npm --prefix back run build
 
 test는 단위 테스트와 전체 HTTP suite를 실행한다. API 테스트는 **현재 코드를 반영한 기존 개발 서버와 같은 MySQL**을 사용한다. Postman CLI가 PATH에 필요하며 로컬 실행에 로그인은 필요 없다. 서버가 없으면 실패로 보고 사용자에게 실행을 안내한다. runner·에이전트는 서버를 자동 시작하거나 포트를 바꾸지 않는다.
 
-운영 모드 확인: 서버를 `NODE_ENV=production`(개발 DB 연결 값·`DB_SYNCHRONIZE=false`·`WEB_CORS_ORIGINS=http://localhost:8081`·`ADMOB_REWARDED_AD_UNIT_IDS`를 직접 지정)으로 띄운 뒤 `$env:API_TEST_AD_REWARD_PROVIDER = 'admob'; npm --prefix back run test:api -- --suite economy --suite ad-rewards`를 실행한다. 클라이언트 완료 요청만으로는 포인트가 늘지 않아야 한다.
+운영 모드 확인: 서버를 `NODE_ENV=production`(개발 DB 연결 값·`DB_SYNCHRONIZE=false`·`WEB_CORS_ORIGINS=http://localhost:8081`·`ADMOB_REWARDED_AD_UNIT_IDS`·`TRUST_PROXY=loopback`을 직접 지정)으로 띄운 뒤 `$env:API_TEST_AD_REWARD_PROVIDER = 'admob'; npm --prefix back run test:api -- --suite economy --suite ad-rewards`를 실행한다. 클라이언트 완료 요청만으로는 포인트가 늘지 않아야 한다.
 
 Harness의 작업별 검사·최종 전체 검증은 [플랜 규칙](../_docs/plans/README.md#finish-검증)을 따른다.
 

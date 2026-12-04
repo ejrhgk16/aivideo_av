@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { UNTRUSTED_CLIENT, clientIp, parseTrustProxy } from "@/lib/clientIp";
+import { UNTRUSTED_CLIENT, assertAdminProductionConfig, clientIp, parseTrustProxy } from "@/lib/clientIp";
 
 function forwardedFor(value?: string) {
   return new Headers(value === undefined ? {} : { "x-forwarded-for": value });
@@ -12,8 +12,8 @@ describe("parseTrustProxy", () => {
   });
 
   it("refuses true, which would trust a client-controlled entry", () => {
-    expect(() => parseTrustProxy("true")).toThrow(/TRUST_PROXY=true/);
-    expect(() => parseTrustProxy(" TRUE ")).toThrow(/TRUST_PROXY=true/);
+    expect(() => parseTrustProxy("true")).toThrow(/ADMIN_TRUST_PROXY=true/);
+    expect(() => parseTrustProxy(" TRUE ")).toThrow(/ADMIN_TRUST_PROXY=true/);
   });
 
   it.each(["10.0.0.0/33", "fe80::/129", "10.0.0.0/", "not-an-ip", "10.0.0.0/8/1", "10.0.0.0/x"])(
@@ -61,5 +61,35 @@ describe("clientIp", () => {
   it("shares one key when a trusted proxy sent no X-Forwarded-For", () => {
     expect(clientIp(forwardedFor(), parseTrustProxy("1"))).toBe(UNTRUSTED_CLIENT);
     expect(clientIp(forwardedFor(" , "), parseTrustProxy("loopback"))).toBe(UNTRUSTED_CLIENT);
+  });
+});
+
+describe("the same X-Forwarded-For under different ADMIN_TRUST_PROXY values", () => {
+  // The client wrote 1.1.1.1; the load balancer appended the address it saw, 203.0.113.7.
+  const headers = forwardedFor("1.1.1.1, 203.0.113.7");
+
+  it.each([
+    [undefined, UNTRUSTED_CLIENT],
+    ["1", "203.0.113.7"],
+    ["203.0.113.0/24", "1.1.1.1"],
+    ["2", "1.1.1.1"],
+  ])("ADMIN_TRUST_PROXY=%o resolves %o", (value, expected) => {
+    expect(clientIp(headers, parseTrustProxy(value))).toBe(expected);
+  });
+});
+
+describe("assertAdminProductionConfig", () => {
+  it.each([undefined, "", "false", "0"])("refuses to start in production with ADMIN_TRUST_PROXY=%o", (value) => {
+    expect(() => assertAdminProductionConfig({ NODE_ENV: "production", ADMIN_TRUST_PROXY: value })).toThrow(
+      /ADMIN_TRUST_PROXY is required in production \(checked when the admin server starts\)/,
+    );
+  });
+
+  it("accepts a hop count or proxy list in production and anything outside production", () => {
+    expect(() => assertAdminProductionConfig({ NODE_ENV: "production", ADMIN_TRUST_PROXY: "1" })).not.toThrow();
+    expect(() => assertAdminProductionConfig({ NODE_ENV: "production", ADMIN_TRUST_PROXY: "loopback" })).not.toThrow();
+    expect(() => assertAdminProductionConfig({ NODE_ENV: "production", ADMIN_TRUST_PROXY: "true" })).toThrow(/=true/);
+    expect(() => assertAdminProductionConfig({ NODE_ENV: "production", TRUST_PROXY: "1" })).toThrow(/ADMIN_TRUST_PROXY/);
+    expect(() => assertAdminProductionConfig({ NODE_ENV: "development" })).not.toThrow();
   });
 });

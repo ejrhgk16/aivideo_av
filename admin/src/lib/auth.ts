@@ -1,10 +1,12 @@
 import "server-only";
 
 import type { RowDataPacket } from "mysql2";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { clientIp } from "@/lib/clientIp";
 import { db } from "@/lib/db";
+import { loginAttempts } from "@/lib/loginAttempts";
 import { verifyPassword } from "@/lib/password";
 import {
   SESSION_COOKIE,
@@ -45,8 +47,38 @@ export async function requireOperator(): Promise<Operator> {
   return operator;
 }
 
+/** users.login_id is VARCHAR(100); longer ids cannot match and would only grow the attempt counters. */
+const MAX_LOGIN_ID_LENGTH = 100;
+
+/** `retryAfterSeconds` is set when the login failure limit refused the attempt without checking the password. */
+export type SignInResult = { ok: true } | { ok: false; retryAfterSeconds?: number };
+
+/**
+ * Every sign-in goes through the login failure limit (src/lib/loginAttempts.ts): the attempt is counted before the
+ * password is checked, a success clears it, and an error that is not a credential failure (DB down) gives it back.
+ */
+export async function signIn(loginId: string, password: string): Promise<SignInResult> {
+  if (loginId.length > MAX_LOGIN_ID_LENGTH) return { ok: false };
+  const ip = clientIp(await headers());
+  const limiter = loginAttempts();
+  const retryAfterSeconds = limiter.reserveAttempt(ip, loginId);
+  if (retryAfterSeconds > 0) {
+    // The resolved IP (never the loginId), so operators can check ADMIN_TRUST_PROXY against a known client after deploy.
+    console.warn(`Admin login attempt limit reached for client IP ${ip}`);
+    return { ok: false, retryAfterSeconds };
+  }
+  try {
+    if (!(await checkPasswordAndStartSession(loginId, password))) return { ok: false };
+  } catch (error) {
+    limiter.cancelAttempt(ip, loginId);
+    throw error;
+  }
+  limiter.recordSuccess(ip, loginId);
+  return { ok: true };
+}
+
 /** users.password holds the backend's scrypt hash; see src/lib/password.ts. */
-export async function signIn(loginId: string, password: string): Promise<boolean> {
+async function checkPasswordAndStartSession(loginId: string, password: string): Promise<boolean> {
   if (password.length < MIN_OPERATOR_PASSWORD_LENGTH) return false;
   const [rows] = await db.query<RowDataPacket[]>(
     "SELECT uuid, password FROM users WHERE login_id = ? AND account_type = 'OPERATOR' AND status = 'ACTIVE'",
