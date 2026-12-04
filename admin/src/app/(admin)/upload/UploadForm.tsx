@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Icon } from "@/components/Icon";
 import { Field, Panel } from "@/components/ui";
 import ui from "@/components/ui.module.css";
+import { forgetPlan, rememberPlan, takeExpiredPlans } from "@/lib/pendingUploads";
 import type { UploadOptions } from "@/lib/upload";
 import {
   UPLOAD_FIELD_LABELS,
@@ -15,11 +16,22 @@ import {
   type UploadField,
   type UploadInput,
 } from "@/lib/uploadValidation";
-import { abortUpload, prepareUpload, saveUpload, type SavedUpload } from "./actions";
+import { abortUpload, createFileUploadUrl, prepareUpload, saveUpload, type SavedUpload } from "./actions";
 import styles from "./upload.module.css";
 
 type Mode = UploadInput["mode"];
 type Phase = "idle" | "preparing" | "uploading" | "saving";
+type UploadFileField = "poster" | "video" | "cover";
+
+/** The plan a submit works from. Reused while the same input is sent again, so a retry keeps what already uploaded. */
+type Plan = {
+  token: string;
+  exp: number;
+  /** In upload order: the small images first, the video last. */
+  uploads: { field: UploadFileField; contentType: string }[];
+  input: string;
+  uploaded: UploadFileField[];
+};
 
 const emptyForm = {
   projectTitle: "",
@@ -154,6 +166,12 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
   // Server errors describe the input that was sent, so they stop showing once a field changes.
   const [sentInput, setSentInput] = useState<string | null>(null);
   const latestVideo = useRef<File | null>(null);
+  const plan = useRef<Plan | null>(null);
+
+  // Objects of a plan this browser made earlier are removed once it expires; until then a retry can still use them.
+  useEffect(() => {
+    for (const { token } of takeExpiredPlans(window.localStorage, Date.now())) void abortUpload(token);
+  }, []);
 
   const project = mode === "existing" ? options.projects.find((item) => item.uuid === projectUuid) : undefined;
   const takenNumbers = project?.episodeNumbers ?? [];
@@ -188,8 +206,9 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
     if (latestVideo.current === file) update({ durationMs });
   }
 
-  // 1) the server validates and returns presigned PUT URLs, 2) the browser uploads each file to S3,
-  // 3) the server checks the objects and writes the rows. A failed upload removes what reached S3.
+  // 1) the server validates and returns a plan plus the upload order, 2) the browser asks for one presigned PUT URL
+  // per file and uploads it, small images first, 3) the server checks the objects and writes the rows. A failed
+  // attempt keeps what reached S3 and a retry with the same plan sends only the files that did not arrive.
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (phase !== "idle") return;
@@ -198,38 +217,59 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
     if (Object.keys(validateUpload(input, takenNumbers, now)).length) return;
     setSentInput(JSON.stringify(input));
     setState({});
-    setPhase("preparing");
     try {
-      const prepared = await prepareUpload(input);
-      if (!prepared.plan || !prepared.uploads) {
-        setState(prepared);
-        return;
-      }
-      setPhase("uploading");
-      const files = { poster: form.poster, video: form.video, cover: form.cover };
-      const total = prepared.uploads.reduce((sum, upload) => sum + (files[upload.field]?.size ?? 0), 0);
-      let done = 0;
-      try {
-        for (const upload of prepared.uploads) {
-          const file = files[upload.field];
-          if (!file) throw new Error(`Missing ${upload.field}`);
-          await putFile(upload.url, file, upload.contentType, (loaded) =>
-            setProgress(Math.floor(((done + loaded) / total) * 100)),
-          );
-          done += file.size;
+      let current = plan.current;
+      if (!current || current.input !== JSON.stringify(input) || current.exp <= now.getTime()) {
+        setPhase("preparing");
+        const prepared = await prepareUpload(input);
+        if (!prepared.plan || !prepared.uploads || !prepared.exp) {
+          setState({ errors: prepared.errors, message: prepared.message });
+          return;
         }
-      } catch (error) {
-        console.error(error);
-        void abortUpload(prepared.plan);
-        setState({ message: "파일을 올리지 못했어요. 네트워크를 확인하고 다시 저장해 주세요." });
-        return;
+        current = { token: prepared.plan, exp: prepared.exp, uploads: prepared.uploads, input: JSON.stringify(input), uploaded: [] };
+        plan.current = current;
+        rememberPlan(window.localStorage, { token: current.token, exp: current.exp });
+      }
+      const uploading = current;
+      setPhase("uploading");
+      const files: Record<UploadFileField, File | null> = { poster: form.poster, video: form.video, cover: form.cover };
+      const total = uploading.uploads.reduce((sum, upload) => sum + (files[upload.field]?.size ?? 0), 0);
+      let done = uploading.uploads.reduce(
+        (sum, upload) => sum + (uploading.uploaded.includes(upload.field) ? (files[upload.field]?.size ?? 0) : 0),
+        0,
+      );
+      for (const upload of uploading.uploads) {
+        const file = files[upload.field];
+        if (!file) throw new Error(`Missing ${upload.field}`);
+        if (uploading.uploaded.includes(upload.field)) continue;
+        // A URL is made for this one file right now, so it is still valid when the browser sends it.
+        const issued = await createFileUploadUrl(uploading.token, upload.field);
+        if (!issued.url) {
+          if (uploading.exp <= Date.now()) {
+            forgetPlan(window.localStorage, uploading.token);
+            plan.current = null;
+          }
+          setState({ message: issued.message ?? "업로드 준비가 만료됐어요. 다시 저장해 주세요." });
+          return;
+        }
+        await putFile(issued.url, file, upload.contentType, (loaded) =>
+          setProgress(Math.floor(((done + loaded) / total) * 100)),
+        );
+        done += file.size;
+        uploading.uploaded.push(upload.field);
       }
       setPhase("saving");
       setSavedSummary(`${episodeNumber}화 ${form.campaignTitle.trim()} · ${form.video?.name ?? ""}`);
-      setState(await saveUpload(prepared.plan));
+      const result = await saveUpload(uploading.token);
+      if (result.saved) {
+        forgetPlan(window.localStorage, uploading.token);
+        plan.current = null;
+      }
+      setState(result);
     } catch (error) {
       console.error(error);
-      setState({ message: "저장하지 못했어요. 잠시 후 다시 시도해 주세요." });
+      // The files that reached S3 stay, so the next press continues from them instead of starting over.
+      setState({ message: "파일을 올리지 못했어요. 네트워크를 확인하고 다시 저장해 주세요. 이미 올라간 파일은 다시 올리지 않아요." });
     } finally {
       setPhase("idle");
       setProgress(0);
@@ -238,6 +278,7 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
 
   function reset() {
     latestVideo.current = null;
+    plan.current = null;
     setForm(emptyForm);
     setCheckedAt(null);
     setSentInput(null);

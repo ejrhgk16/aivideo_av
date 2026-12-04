@@ -24,7 +24,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db }));
 vi.mock("@/lib/catalog", () => ({ getProject, listProjects: vi.fn() }));
 
-const { discardUpload, finalizeUpload, planUpload } = await import("@/lib/upload");
+const { discardExpiredUpload, discardUpload, finalizeUpload, planUpload } = await import("@/lib/upload");
 
 const NOW = new Date("2026-12-03T03:00:00Z");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -129,7 +129,7 @@ describe("finalizeUpload", () => {
       return refsFound(sql, params);
     };
     const files = uploaded(plan);
-    expect(await finalizeUpload(plan, files)).toEqual({ project: { uuid: plan.dramaUuid, title: "마지막 신호" } });
+    expect(await finalizeUpload(plan, files, NOW)).toEqual({ project: { uuid: plan.dramaUuid, title: "마지막 신호" } });
 
     const [poster, video, cover] = plan.files;
     expect(inserted.dramas).toEqual([plan.dramaUuid, 3, plan.dramaUuid, "마지막 신호", "소개", "소개", new Date(plan.releaseAt)]);
@@ -142,44 +142,76 @@ describe("finalizeUpload", () => {
     expect(files.remove).not.toHaveBeenCalled();
   });
 
-  it("writes nothing and deletes the objects when an upload is missing or differs from the plan", async () => {
+  it("writes nothing and keeps the objects when an upload is missing or differs from the plan", async () => {
     const plan = await newPlan();
     const [poster, video] = plan.files;
     const files = storage({
       [poster.key]: { size: poster.size, contentType: poster.contentType },
       [video.key]: { size: video.size - 1, contentType: video.contentType },
     });
-    expect(await finalizeUpload(plan, files)).toEqual({
+    expect(await finalizeUpload(plan, files, NOW)).toEqual({
       errors: {
         video: "업로드한 파일을 확인하지 못했어요. 다시 저장해 주세요.",
         cover: "업로드한 파일을 확인하지 못했어요. 다시 저장해 주세요.",
       },
     });
     expect(db.getConnection).not.toHaveBeenCalled();
-    expect(files.remove.mock.calls.map(([key]) => key)).toEqual(plan.files.map((file) => file.key));
+    // The operator can press save again inside the plan's 2 hours, so nothing is removed yet.
+    expect(files.remove).not.toHaveBeenCalled();
   });
 
   it("rejects an object stored with another Content-Type", async () => {
     const plan = await newPlan();
     const files = uploaded(plan);
     vi.mocked(files.head).mockResolvedValueOnce({ size: plan.files[0].size, contentType: "image/png" });
-    expect(await finalizeUpload(plan, files)).toEqual({ errors: { poster: "업로드한 파일을 확인하지 못했어요. 다시 저장해 주세요." } });
+    expect(await finalizeUpload(plan, files, NOW)).toEqual({ errors: { poster: "업로드한 파일을 확인하지 못했어요. 다시 저장해 주세요." } });
   });
 
-  it("rolls back and deletes the objects when a row cannot be written", async () => {
+  it("returns the saved work instead of making a second one when the same plan is saved again", async () => {
+    const plan = await newPlan();
+    dbHandler = (sql) => (sql.includes("JOIN dramas d") ? [[{ uuid: plan.dramaUuid, title: "마지막 신호" }]] : [[]]);
+    const files = storage();
+    expect(await finalizeUpload(plan, files, NOW)).toEqual({ project: { uuid: plan.dramaUuid, title: "마지막 신호" } });
+    expect(files.head).not.toHaveBeenCalled();
+    expect(db.getConnection).not.toHaveBeenCalled();
+  });
+
+  it("refuses a plan whose release time passed while the upload was running", async () => {
+    const plan = await newPlan();
+    const files = uploaded(plan);
+    const later = new Date(plan.releaseAt);
+    expect(await finalizeUpload(plan, files, later)).toEqual({
+      errors: { releaseAt: "공개 예정 일시가 이미 지났어요. 일시를 고쳐 다시 저장해 주세요." },
+    });
+    expect(files.head).not.toHaveBeenCalled();
+    expect(db.getConnection).not.toHaveBeenCalled();
+  });
+
+  it("rolls back and keeps the objects when a row cannot be written", async () => {
     const plan = await newPlan();
     connectionHandler = (sql, params) => {
       if (sql.includes("INSERT INTO content_videos")) throw new Error("db down");
       return sql.includes("INSERT") ? [{ insertId: 1 }] : refsFound(sql, params);
     };
     const files = uploaded(plan);
-    await expect(finalizeUpload(plan, files)).rejects.toThrow("db down");
+    await expect(finalizeUpload(plan, files, NOW)).rejects.toThrow("db down");
     expect(connection.rollback).toHaveBeenCalled();
     expect(connection.commit).not.toHaveBeenCalled();
-    expect(files.remove).toHaveBeenCalledTimes(plan.files.length);
+    expect(files.remove).not.toHaveBeenCalled();
   });
 
-  it("reports a taken episode number, rolls back and deletes the objects", async () => {
+  it("returns the saved work when a second save with the same plan reaches the transaction", async () => {
+    const plan = await newPlan();
+    connectionHandler = (sql) =>
+      sql.includes("JOIN dramas d") ? [[{ uuid: plan.dramaUuid, title: "마지막 신호" }]] : [[]];
+    const files = uploaded(plan);
+    expect(await finalizeUpload(plan, files, NOW)).toEqual({ project: { uuid: plan.dramaUuid, title: "마지막 신호" } });
+    expect(connection.rollback).toHaveBeenCalled();
+    expect(connection.query.mock.calls.some(([sql]) => String(sql).includes("INSERT"))).toBe(false);
+    expect(files.remove).not.toHaveBeenCalled();
+  });
+
+  it("reports a taken episode number and rolls back", async () => {
     const plan = await newPlan();
     connectionHandler = (sql, params) => {
       if (sql.includes("INSERT INTO episodes")) {
@@ -188,9 +220,26 @@ describe("finalizeUpload", () => {
       return sql.includes("INSERT") ? [{ insertId: 1 }] : refsFound(sql, params);
     };
     const files = uploaded(plan);
-    expect(await finalizeUpload(plan, files)).toEqual({ errors: { episodeNumber: "이미 있는 회차 번호예요." } });
+    expect(await finalizeUpload(plan, files, NOW)).toEqual({ errors: { episodeNumber: "이미 있는 회차 번호예요." } });
     expect(connection.rollback).toHaveBeenCalled();
-    expect(files.remove).toHaveBeenCalledTimes(plan.files.length);
+    expect(files.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("discardExpiredUpload", () => {
+  it("keeps everything while the plan can still be retried", async () => {
+    const plan = await newPlan();
+    const files = storage();
+    await discardExpiredUpload(plan, files, new Date(plan.exp - 1));
+    expect(files.remove).not.toHaveBeenCalled();
+  });
+
+  it("removes the objects no row points at once the plan has expired", async () => {
+    const plan = await newPlan();
+    dbHandler = () => [[{ storageKey: plan.files[1].key }]];
+    const files = storage();
+    await discardExpiredUpload(plan, files, new Date(plan.exp));
+    expect(files.remove.mock.calls.map(([key]) => key)).toEqual([plan.files[0].key, plan.files[2].key]);
   });
 });
 

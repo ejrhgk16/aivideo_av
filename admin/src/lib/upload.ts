@@ -106,20 +106,31 @@ const isDuplicateEpisode = (error: unknown) =>
   error.message.includes("uq_episodes_drama_id_episode_number");
 
 /**
- * Checks every uploaded object against the plan, then saves the rows as SCHEDULED in one transaction.
- * On any failure the rows are rolled back and the uploaded objects deleted. The public app only serves PUBLISHED rows.
+ * Checks every uploaded object against the plan, then saves the rows as SCHEDULED in one transaction. The public app
+ * only serves PUBLISHED rows. Objects are kept whatever happens: the plan can still be saved again for 2 hours, and a
+ * failed save must not cost the operator the upload. Rows already saved for the same plan are returned as they are, so
+ * pressing save twice makes one work and one campaign.
  */
-export async function finalizeUpload(plan: UploadPlan, storage: ObjectStorage): Promise<UploadResult> {
-  let result: UploadResult;
-  try {
-    const errors = await checkObjects(plan, storage);
-    result = Object.keys(errors).length ? { errors } : await saveRows(plan);
-  } catch (error) {
-    await discardUpload(plan, storage).catch((cleanupError) => console.error(cleanupError));
-    throw error;
+export async function finalizeUpload(plan: UploadPlan, storage: ObjectStorage, now: Date): Promise<UploadResult> {
+  const saved = await findSavedEpisode(db, plan);
+  if (saved) return { project: saved };
+  // plan.releaseAt was checked when the plan was made; a long upload or a retry can pass that time.
+  if (new Date(plan.releaseAt).getTime() <= now.getTime()) {
+    return { errors: { releaseAt: RELEASE_AT_PASSED } };
   }
-  if (!("project" in result)) await discardUpload(plan, storage);
-  return result;
+  const errors = await checkObjects(plan, storage);
+  return Object.keys(errors).length ? { errors } : saveRows(plan);
+}
+
+const RELEASE_AT_PASSED = "공개 예정 일시가 이미 지났어요. 일시를 고쳐 다시 저장해 주세요.";
+
+/** The work the plan already made, if a save went through before. */
+async function findSavedEpisode(runner: Pool | PoolConnection, plan: UploadPlan) {
+  const [rows] = await runner.query<RowDataPacket[]>(
+    `SELECT d.uuid AS uuid, d.title AS title FROM episodes e JOIN dramas d ON d.id = e.drama_id WHERE e.uuid = ?`,
+    [plan.episode.uuid],
+  );
+  return rows[0] ? { uuid: rows[0].uuid as string, title: rows[0].title as string } : null;
 }
 
 async function checkObjects(plan: UploadPlan, storage: ObjectStorage): Promise<UploadErrors> {
@@ -131,6 +142,15 @@ async function checkObjects(plan: UploadPlan, storage: ObjectStorage): Promise<U
     }
   }
   return errors;
+}
+
+/**
+ * Deletes the plan's objects once it has expired; before that the plan can still be retried, so nothing is removed.
+ * Only objects no saved row points at are deleted, so a late call never removes live media.
+ */
+export async function discardExpiredUpload(plan: UploadPlan, storage: ObjectStorage, now: Date): Promise<void> {
+  if (plan.exp > now.getTime()) return;
+  await discardUpload(plan, storage);
 }
 
 /** Deletes the plan's objects that no saved row points at, so a retried or late call never removes live media. */
@@ -149,12 +169,23 @@ async function saveRows(plan: UploadPlan): Promise<UploadResult> {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
+    // Two presses of save with the same plan arrive together: the second finds the first's rows here.
+    const saved = await findSavedEpisode(connection, plan);
+    if (saved) {
+      await connection.rollback();
+      return { project: saved };
+    }
     const result = await insertRows(connection, plan);
     await ("project" in result ? connection.commit() : connection.rollback());
     return result;
   } catch (error) {
     await connection.rollback();
-    if (isDuplicateEpisode(error)) return { errors: { episodeNumber: "이미 있는 회차 번호예요." } };
+    // Either unique key on episodes can collide: the plan's uuid (a save that landed twice) or the number (taken).
+    if (error instanceof Error && "code" in error && error.code === "ER_DUP_ENTRY") {
+      const saved = await findSavedEpisode(db, plan).catch(() => null);
+      if (saved) return { project: saved };
+      if (isDuplicateEpisode(error)) return { errors: { episodeNumber: "이미 있는 회차 번호예요." } };
+    }
     throw error;
   } finally {
     connection.release();
