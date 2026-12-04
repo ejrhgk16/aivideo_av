@@ -13,8 +13,8 @@ jest.mock('react-native-google-mobile-ads', () => ({
   default: () => ({ initialize: jest.fn(async () => []) }),
   TestIds: { REWARDED: 'ca-app-pub-3940256099942544/1712485313' },
   RewardedAd: { createForAdRequest: (...args: unknown[]) => mockCreateForAdRequest(...args) },
-  RewardedAdEventType: {},
-  AdEventType: {},
+  RewardedAdEventType: { LOADED: 'loaded', EARNED_REWARD: 'earned' },
+  AdEventType: { OPENED: 'opened', CLOSED: 'closed', ERROR: 'error' },
 }));
 
 const globals = globalThis as unknown as { __DEV__: boolean };
@@ -76,5 +76,92 @@ describe('native ad reward player in a development build', () => {
     if (result?.kind !== 'sdk') throw new Error('expected the SDK player');
     await expect(result.show({ userId: 'u', customData: 'c' })).rejects.toThrow('stop');
     expect(mockCreateForAdRequest).toHaveBeenCalledWith(TEST_UNIT, expect.anything());
+  });
+});
+
+describe('native rewarded ad lifecycle', () => {
+  const ssv = { userId: 'user', customData: 'claim' };
+  let listeners: Map<string, (error?: Error) => void>;
+  let show: jest.Mock;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    globals.__DEV__ = true;
+    listeners = new Map();
+    show = jest.fn().mockResolvedValue(undefined);
+    mockCreateForAdRequest.mockReturnValue({
+      show, load: jest.fn(),
+      addAdEventListener(event: string, handler: (error?: Error) => void) {
+        listeners.set(event, handler);
+        return () => listeners.delete(event);
+      },
+    });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  function start(signal?: AbortSignal) {
+    const sdk = player('ios');
+    if (sdk?.kind !== 'sdk') throw new Error('expected the SDK player');
+    return sdk.show(ssv, signal);
+  }
+
+  test('rejects a failed show promise and removes every listener', async () => {
+    show.mockRejectedValue(new Error('failed to show'));
+    const result = start();
+    await jest.advanceTimersByTimeAsync(0);
+    listeners.get('loaded')!();
+    await expect(result).rejects.toThrow('failed to show');
+    expect(listeners.size).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test.each(['load', 'show'])('times out a stalled %s after 20s and releases its listeners', async (stage) => {
+    const result = start();
+    const rejected = expect(result).rejects.toThrow('timed out');
+    await jest.advanceTimersByTimeAsync(5_000);
+    if (stage === 'show') listeners.get('loaded')!();
+    await jest.advanceTimersByTimeAsync(stage === 'show' ? 19_999 : 14_999);
+    expect(listeners.size).toBe(5);
+    await jest.advanceTimersByTimeAsync(1);
+    await rejected;
+    expect(listeners.size).toBe(0);
+  });
+
+  test('a 35s fullscreen ad can finish normally', async () => {
+    const result = start();
+    await jest.advanceTimersByTimeAsync(0);
+    listeners.get('loaded')!();
+    await jest.advanceTimersByTimeAsync(0);
+    listeners.get('opened')!();
+    await jest.advanceTimersByTimeAsync(35_000);
+    listeners.get('earned')!();
+    listeners.get('closed')!();
+    await expect(result).resolves.toBe('earned');
+    expect(listeners.size).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('an opened ad that never emits close eventually releases its listeners', async () => {
+    const result = start();
+    const rejected = expect(result).rejects.toThrow('timed out');
+    await jest.advanceTimersByTimeAsync(0);
+    listeners.get('loaded')!();
+    listeners.get('opened')!();
+    await jest.advanceTimersByTimeAsync(5 * 60_000);
+    await rejected;
+    expect(listeners.size).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('cancelling before display removes all listeners and prevents a late show', async () => {
+    const controller = new AbortController();
+    const result = start(controller.signal);
+    await jest.advanceTimersByTimeAsync(0);
+    listeners.get('loaded')!();
+    controller.abort();
+    await expect(result).resolves.toBe('dismissed');
+    expect(show).not.toHaveBeenCalled();
+    expect(listeners.size).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

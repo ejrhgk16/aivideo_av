@@ -8,6 +8,8 @@ import { createThemedStyles, useColors } from '@/common/theme/theme';
 import { getErrorMessage } from '@/common/http/errorMessages';
 import { checkBirthDate, GUARDIAN_CONSENT_AGE, kstToday } from '@/features/auth/authAge';
 import { completeOnboarding } from '@/features/auth/onboarding';
+import { requestGuardianConsent, type GuardianConsent } from '@/features/user/guardianConsent';
+import { useUser } from '@/features/user/UserProvider';
 
 type ConsentKey = 'terms' | 'privacy';
 type Consent = { key: ConsentKey; label: string; body: string[] };
@@ -39,6 +41,11 @@ function CheckRow({ label, checked, onPress, strong }: { label: string; checked:
 }
 
 export function AuthOnboardingScreen(): React.JSX.Element {
+  const { sessionVersion } = useUser();
+  return <OnboardingForm key={sessionVersion} />;
+}
+
+function OnboardingForm(): React.JSX.Element {
   const styles = useStyles();
   const colors = useColors();
   const router = useRouter();
@@ -47,7 +54,9 @@ export function AuthOnboardingScreen(): React.JSX.Element {
   const [viewing, setViewing] = useState<Consent | null>(null);
   const [birth, setBirth] = useState({ year: '', month: '', day: '' });
   const [attempted, setAttempted] = useState(false);
-  const [guardianRequested, setGuardianRequested] = useState(false);
+  const [consent, setConsent] = useState<GuardianConsent | null>(null);
+  const [requesting, setRequesting] = useState(false);
+  const requestInFlight = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const monthInput = useRef<TextInput>(null);
@@ -58,7 +67,8 @@ export function AuthOnboardingScreen(): React.JSX.Element {
   const birthFilled = birth.year.length === 4 && birth.month.length === 2 && birth.day.length === 2;
   const error = attempted && !check.ok ? check.error : null;
   const age = check.ok ? check.age : 0;
-  const minor = age < GUARDIAN_CONSENT_AGE;
+  const needsConsent = consent?.required ?? (age < GUARDIAN_CONSENT_AGE);
+  const guardianRequested = consent?.status === 'PENDING';
   const start = () => router.replace('/');
 
   const setPart = (part: keyof typeof birth, value: string, length: number, next?: TextInput | null) => {
@@ -72,12 +82,28 @@ export function AuthOnboardingScreen(): React.JSX.Element {
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await completeOnboarding(`${birth.year}-${birth.month}-${birth.day}`);
+      const result = await completeOnboarding(`${birth.year}-${birth.month}-${birth.day}`);
+      setConsent(result.guardianConsent);
       setStep(3);
     } catch (reason) {
       setSubmitError(getErrorMessage(reason));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const requestConsent = async () => {
+    if (requestInFlight.current || guardianRequested) return;
+    requestInFlight.current = true;
+    setRequesting(true);
+    setSubmitError(null);
+    try {
+      setConsent(await requestGuardianConsent());
+    } catch (error) {
+      setSubmitError(getErrorMessage(error));
+    } finally {
+      requestInFlight.current = false;
+      setRequesting(false);
     }
   };
 
@@ -88,10 +114,10 @@ export function AuthOnboardingScreen(): React.JSX.Element {
   }, [step]));
 
   const title = step === 1 ? '약관에 동의해 주세요' : step === 2 ? '생년월일을 입력해 주세요'
-    : minor ? '보호자 동의가 필요해요' : '시작할 준비가 됐어요';
+    : needsConsent ? '보호자 동의가 필요해요' : '시작할 준비가 됐어요';
   const description = step === 1 ? '처음 이용하시는 분은 필수 약관 2개에 모두 동의해 주세요.'
     : step === 2 ? '만 나이로 볼 수 있는 작품을 정해요. 나중에 바꾸기 어려우니 정확히 입력해 주세요.'
-      : minor ? `만 ${GUARDIAN_CONSENT_AGE}세 미만은 보호자가 동의해야 모든 기능을 쓸 수 있어요. 동의 전에도 무료 회차는 볼 수 있어요.`
+      : needsConsent ? `만 ${GUARDIAN_CONSENT_AGE}세 미만은 보호자가 동의해야 모든 기능을 쓸 수 있어요. 동의 전에도 무료 회차는 볼 수 있어요.`
         : `만 ${age}세로 확인했어요. 나이에 맞는 작품을 보여 드려요.`;
 
   return <Page contentStyle={styles.page}>
@@ -156,12 +182,12 @@ export function AuthOnboardingScreen(): React.JSX.Element {
       <Button size="large" label="다음" disabled={!birthFilled || submitting} onPress={() => void submitBirth()} />
     </View> : null}
 
-    {step === 3 && !minor ? <View style={styles.section}>
+    {step === 3 && !needsConsent ? <View style={styles.section}>
       <View style={styles.doneIcon}><Icon name="check" size={30} color={colors.background} /></View>
       <Button size="large" label="시작하기" onPress={start} />
     </View> : null}
 
-    {step === 3 && minor ? <View style={styles.section}>
+    {step === 3 && needsConsent ? <View style={styles.section}>
       <View style={styles.card}>
         <AppText weight="semibold" style={styles.listTitle}>지금 할 수 있어요</AppText>
         {nowAvailable.map((item) => <View key={item} style={styles.listRow}>
@@ -175,13 +201,14 @@ export function AuthOnboardingScreen(): React.JSX.Element {
         <AppText style={styles.small}>보호자 동의 전에는 맞춤형 광고를 보여주지 않아요.</AppText>
       </View>
       {guardianRequested ? <AuthStatus icon="clock" title="보호자 동의를 기다리고 있어요"
-        description="그동안 무료 회차는 볼 수 있어요. 보호자 확인 방법은 법률 검토 후 정해요. 시안이라 실제 요청은 보내지 않았어요." />
-        : <Button size="large" label="보호자 동의 요청하기" onPress={() => setGuardianRequested(true)} />}
+        description="동의 요청을 접수했어요. 기다리는 동안 무료 회차를 볼 수 있어요." />
+        : <Button size="large" label="보호자 동의 요청하기" disabled={requesting} onPress={requestConsent} />}
+      {submitError && <AppText accessibilityRole="alert" style={styles.error}>{submitError}</AppText>}
       <Button size="large" label="무료 시청으로 시작하기" variant={guardianRequested ? 'primary' : 'secondary'} onPress={start} />
     </View> : null}
 
     <View style={styles.footer}>
-      <AuthNotice text="약관은 확정 전 문서예요. 보호자 동의 요청은 아직 보내지 않아요." />
+      <AuthNotice text="약관은 확정 전 문서예요." />
     </View>
 
     <Modal visible={!!viewing} transparent animationType="fade" onRequestClose={() => setViewing(null)}>

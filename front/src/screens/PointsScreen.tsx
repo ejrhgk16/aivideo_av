@@ -9,6 +9,8 @@ import { getPointHistory, type PointHistoryItem, type PointTransactionType } fro
 import { getPointBalance } from '@/features/economy/adRewards';
 import { adRewardBusyLabel, useAdReward } from '@/features/economy/useAdReward';
 import { useUser } from '@/features/user/UserProvider';
+import { usePaidAccess } from '@/features/user/paidAccess';
+import { PaidAccessNotice } from '@/components/PaidAccessNotice';
 
 type PointsTab = 'charge' | 'history';
 
@@ -79,7 +81,9 @@ export function PointsScreen() {
   current.current = { owner, version: sessionVersion, active, isRestoring, isCurrentSession };
 
   const [focused, setFocused] = useState(false);
-  const ad = useAdReward(focused && tab === 'charge');
+  const viewingRewards = focused && tab === 'charge' && user !== null && !isRestoring;
+  const access = usePaidAccess(viewingRewards);
+  const ad = useAdReward(viewingRewards && access.status === 'allowed', access.handleError);
 
   const loadPage = useCallback(async (
     page: number,
@@ -254,13 +258,13 @@ export function PointsScreen() {
       })}
     </View>
     {tab === 'charge' ? <View style={styles.chargeContent}>
-      {rewardCard}
+      {user && access.status !== 'allowed' ? <PaidAccessNotice access={access} /> : rewardCard}
       {ad.error ? <AppText accessibilityRole="alert" style={styles.error}>{getErrorMessage(ad.error)}</AppText> : null}
       <View style={[styles.packCard, styles.packCardDisabled]} accessible accessibilityLabel="포인트 충전 준비 중">
         <AppText weight="semibold" style={styles.packTitle}>포인트 충전</AppText>
         <AppText weight="semibold" style={styles.preparing}>준비 중</AppText>
       </View>
-      <AppText style={styles.notice}>결제 충전은 준비 중이에요. 지금은 광고를 보고 포인트를 받을 수 있어요.</AppText>
+      <AppText style={styles.notice}>결제 충전은 준비 중이에요.</AppText>
       <View style={styles.footerNote}><Icon name="check-circle" size={16} color={colors.muted} />
         <AppText style={styles.footerText}>한 번 연 회차는 다시 볼 때 무료예요.</AppText></View>
     </View> : <FlatList

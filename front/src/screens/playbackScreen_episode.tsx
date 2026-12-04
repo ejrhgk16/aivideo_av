@@ -15,6 +15,8 @@ import { getDramaContent, type DramaContent } from '@/features/drama/dramaConten
 import { getEpisodePlayback, type EpisodePlayback } from '@/features/playback/episodePlayback';
 import { createWatchProgressTracker, saveWatchProgress } from '@/features/playback/watchProgress';
 import { useUser } from '@/features/user/UserProvider';
+import { usePaidAccess } from '@/features/user/paidAccess';
+import { PaidAccessNotice } from '@/components/PaidAccessNotice';
 import { removeSavedVideo, saveVideo } from '@/features/playback/savedVideos';
 import { useEpisodeSubtitles } from '@/features/playback/useEpisodeSubtitles';
 import { adRewardBusyLabel, useAdReward } from '@/features/economy/useAdReward';
@@ -363,9 +365,13 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
   const nextLocked = nextEpisode !== null && nextEpisode.pricePoints > 0 && !nextEpisode.isUnlocked;
   const needsCharge = nextLocked && user !== null && points !== null && points < nextEpisode.pricePoints;
   // 포인트가 모자라면 끝 카드에서 바로 광고를 보고 포인트를 받는다. 광고를 쓸 수 없으면 포인트 화면으로 보낸다.
-  const ad = useAdReward(ended && needsCharge);
+  const checkingNext = isFocused && ended && nextLocked && user !== null;
+  const access = usePaidAccess(checkingNext);
+  const nextNeedsAccess = checkingNext && access.status !== 'allowed';
+  const ad = useAdReward(checkingNext && needsCharge && access.status === 'allowed', access.handleError);
   const adBusy = ad.phase !== 'idle';
   const openNext = () => {
+    if (nextNeedsAccess) return;
     if (needsCharge) {
       player.pause();
       if (ad.canWatch) void ad.watch();
@@ -459,12 +465,12 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
                 {[`${nextEpisode.episodeNumber}화`, formatPoints(nextEpisode.pricePoints), user !== null && points !== null ? `내 포인트 ${formatPoints(points)}` : null].filter(Boolean).join(' · ')}
               </AppText> : null}
               {/* TODO(backend): 엿보기 재생이 생기면 잠긴 다음 화에 "3초 엿보기" 보조 버튼을 덧붙인다. */}
-              <Button
+              {nextNeedsAccess ? <View style={styles.endAccess}><PaidAccessNotice access={access} /></View> : <Button
                 label={!nextLocked ? `${nextEpisode.episodeNumber}화 보기` : needsCharge ? chargeLabel : `${formatPoints(nextEpisode.pricePoints)}로 ${nextEpisode.episodeNumber}화 열기`}
                 disabled={needsCharge && (adBusy || (ad.available && ad.status === 'loading'))}
                 onPress={openNext}
                 style={styles.endPrimary}
-              />
+              />}
               {needsCharge && ad.error ? <AppText accessibilityRole="alert" style={styles.endLine}>{getErrorMessage(ad.error)}</AppText> : null}
             </> : <>
               {isLastEpisode ? <AppText weight="bold" accessibilityRole="header" style={styles.endTitle}>마지막 화까지 다 봤어요</AppText> : null}
@@ -633,6 +639,7 @@ const useStyles = createThemedStyles((colors) => ({
   endTitle: { marginTop: spacing.xxs, color: colors.onMedia, ...textSizes.body18 },
   endLine: { marginTop: spacing.xxs, color: colors.onMedia, ...textSizes.label14 },
   endCost: { marginTop: spacing.xs, color: colors.onMediaMuted, fontVariant: ['tabular-nums'], ...textSizes.caption12 },
+  endAccess: { marginTop: spacing.sm, padding: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surface },
   endPrimary: { marginTop: spacing.md },
   endAction: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, marginTop: spacing.md, borderWidth: 1, borderColor: colors.mediaLine, borderRadius: radius.pill, backgroundColor: colors.mediaFill },
   endActionText: { color: colors.onMedia, ...textSizes.label14 },

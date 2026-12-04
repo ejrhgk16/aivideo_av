@@ -1,4 +1,5 @@
 import { ApiError } from './api';
+import { RequestTimeoutError } from './requestTimeout';
 
 const messages: Record<string, string> = {
   AUTH_INVALID_LOGIN_INPUT: '로그인 정보를 확인해 주세요.',
@@ -19,6 +20,8 @@ const messages: Record<string, string> = {
   POINT_USER_NOT_FOUND: '사용자 정보를 찾을 수 없습니다.',
   POINT_WALLET_NOT_FOUND: '포인트 지갑을 찾을 수 없습니다.',
   POINT_EPISODE_NOT_FOUND: '회차 정보를 찾을 수 없습니다.',
+  GUARDIAN_CONSENT_REQUIRED: '보호자 동의가 필요해요.',
+  ONBOARDING_REQUIRED: '첫 이용 설정이 필요해요.',
   POINT_INVALID_INCREASE: '포인트 지급 값을 확인해 주세요.',
   POINT_BALANCE_OVERFLOW: '포인트 한도를 초과했습니다.',
   POINT_IDEMPOTENCY_CONFLICT: '요청이 이미 처리 중입니다. 잠시 후 다시 시도해 주세요.',
@@ -31,6 +34,7 @@ const messages: Record<string, string> = {
 };
 
 export function getErrorMessage(error: unknown): string {
+  if (error instanceof RequestTimeoutError) return '응답 시간이 길어지고 있어요. 연결 상태를 확인하고 다시 시도해 주세요.';
   if (!(error instanceof ApiError)) return '네트워크 연결을 확인하고 다시 시도해 주세요.';
   const known = error.errorCode === null ? undefined : messages[error.errorCode];
   if (typeof known === 'string') return known;

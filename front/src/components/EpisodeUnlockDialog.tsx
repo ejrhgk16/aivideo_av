@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Platform, Pressable, View, type GestureResponderEvent } from 'react-native';
+import { router } from 'expo-router';
 import { AppText, Button, Icon, isKeyboardPress, KEYBOARD_PRESS_GUARD_MS, Peeka } from '@/components/ui';
 import { ApiError } from '@/common/http/api';
 import { getErrorMessage } from '@/common/http/errorMessages';
@@ -7,11 +8,15 @@ import { createThemedStyles, useColors } from '@/common/theme/theme';
 import { radius, spacing, textSizes } from '@/common/theme/tokens';
 import type { DramaContent } from '@/features/drama/dramaContent';
 import { purchaseEpisode } from '@/features/economy/episodePurchase';
+import { getPointBalance } from '@/features/economy/adRewards';
 import { adRewardBusyLabel, useAdReward } from '@/features/economy/useAdReward';
 import { useUser } from '@/features/user/UserProvider';
+import { usePaidAccess } from '@/features/user/paidAccess';
+import { PaidAccessNotice } from '@/components/PaidAccessNotice';
 
 type Episode = DramaContent['episodes'][number];
-type CloseAction = { kind: 'dismiss' } | { kind: 'purchase'; episode: Episode; version: number } | { kind: 'charge' };
+type CloseAction = { kind: 'dismiss' } | { kind: 'purchase'; episode: Episode; version: number } | { kind: 'charge' }
+  | { kind: 'onboarding'; version: number };
 type PopupDisplay = {
   title: string;
   subtitle: string;
@@ -36,9 +41,10 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
 }) {
   const styles = useStyles();
   const colors = useColors();
-  const { user, points, setPoints, sessionVersion, isCurrentSession, sessionExpired } = useUser();
+  const { user, points, setPoints, sessionVersion, isCurrentSession, sessionExpired, isRestoring } = useUser();
   const inFlight = useRef(false);
   const purchaseRequest = useRef(0);
+  const pendingPurchase = useRef<ReturnType<typeof purchaseEpisode> | null>(null);
   const sessionExpiredRef = useRef(sessionExpired);
   sessionExpiredRef.current = sessionExpired;
   const closing = useRef(false);
@@ -56,10 +62,15 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
   const [closingDisplay, setClosingDisplay] = useState<PopupDisplay | null>(null);
   const [purchasing, setPurchasing] = useState(false);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  const alreadyAvailable = episode !== null && (episode.pricePoints === 0 || episode.isUnlocked);
+  const checkAccess = episode !== null && !alreadyAvailable && modalVisible && user !== null && !isRestoring;
+  const access = usePaidAccess(checkAccess);
+  const accessBlocked = checkAccess && access.status !== 'allowed';
   const canPurchase = user !== null && points !== null
     && episode !== null && episode.pricePoints <= points;
   const shortOfPoints = user !== null && points !== null && episode !== null && !canPurchase;
-  const ad = useAdReward(shortOfPoints);
+  const { handleError } = access;
+  const ad = useAdReward(shortOfPoints && checkAccess && !accessBlocked, handleError);
   const adBusy = ad.phase !== 'idle';
   const adLoading = ad.available && ad.status === 'loading';
   const adReward = ad.offer ? formatPoints(ad.offer.rewardPoints) : null;
@@ -71,14 +82,14 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     subtitle: `${dramaTitle}${episodeTitle}`,
     price: formatPoints(price),
     amount: points === null ? '—' : formatPoints(points),
-    amountAfter: canPurchase ? formatPoints(points - price) : null,
-    canOpen: canPurchase,
-    warning: user !== null && points !== null && !canPurchase
+    amountAfter: canPurchase && !alreadyAvailable && !accessBlocked ? formatPoints(points - price) : null,
+    canOpen: alreadyAvailable || (canPurchase && !accessBlocked),
+    warning: !alreadyAvailable && !accessBlocked && user !== null && points !== null && !canPurchase
       ? `포인트가 ${formatPoints(price - points)} 모자라요.${ad.canWatch ? ` 광고를 보면 ${adReward}를 받을 수 있어요.` : ''}` : null,
-    notice: user === null ? '로그인 후 회차를 열 수 있어요.' : canPurchase ? '열기 버튼을 누를 때만 포인트를 사용해요.'
+    notice: alreadyAvailable || accessBlocked ? null : user === null ? '로그인 후 회차를 열 수 있어요.' : canPurchase ? '열기 버튼을 누를 때만 포인트를 사용해요.'
       : ad.offer && !ad.canWatch ? '오늘 받을 수 있는 광고 보상을 모두 받았어요.' : null,
-    error: purchaseError ?? (ad.error ? getErrorMessage(ad.error) : null),
-    buttonLabel: purchasing ? '여는 중…' : user === null ? '로그인하기'
+    error: accessBlocked ? null : purchaseError ?? (ad.error ? getErrorMessage(ad.error) : null),
+    buttonLabel: alreadyAvailable ? `${episodeNumber}화 보기` : isRestoring ? '로그인 확인 중…' : purchasing ? '여는 중…' : user === null ? '로그인하기'
       : canPurchase ? `${formatPoints(price)}로 ${episodeNumber}화 열기`
         : adRewardBusyLabel(ad) ?? (adLoading ? '불러오는 중…' : ad.canWatch ? `광고 보고 ${adReward} 받기` : '포인트 확인하기'),
   };
@@ -96,6 +107,7 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     onClose();
     if (action.kind === 'purchase' && isCurrentSession(action.version)) onPurchased(action.episode);
     if (action.kind === 'charge') onCharge();
+    if (action.kind === 'onboarding' && isCurrentSession(action.version)) router.push('/auth/onboarding');
   };
 
   const beginClose = (action: CloseAction, force = false) => {
@@ -184,13 +196,29 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
   };
 
   const close = () => {
-    // The development ad simulation can be closed early (no reward); a real ad flow finishes first.
-    if (ad.phase === 'watching' && ad.simulated) ad.cancel();
-    else if (!adBusy) beginClose({ kind: 'dismiss' });
+    if (closing.current) return;
+    const verification = ad.cancel();
+    const purchase = pendingPurchase.current;
+    pendingPurchase.current = null;
+    const requestId = ++purchaseRequest.current;
+    const version = sessionVersion;
+    inFlight.current = false;
+    setPurchasing(false);
+    beginClose({ kind: 'dismiss' });
+    if (user) {
+      const refreshBalance = async () => {
+        // The purchase can already have been committed, even when its response is still in flight.
+        await Promise.allSettled([purchase, verification]);
+        if (!isCurrentSession(version) || requestId !== purchaseRequest.current) return;
+        const balance = await getPointBalance();
+        if (mounted.current && isCurrentSession(version) && requestId === purchaseRequest.current) setPoints(balance.availablePoints);
+      };
+      void refreshBalance().catch(() => undefined);
+    }
   };
 
   const purchase = async () => {
-    if (!canPurchase || !user || !episode || inFlight.current || closing.current) return;
+    if (!canPurchase || !user || !episode || !checkAccess || accessBlocked || inFlight.current || closing.current) return;
     const selectedEpisode = episode;
     const version = sessionVersion;
     const requestId = ++purchaseRequest.current;
@@ -199,7 +227,9 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     setPurchaseError(null);
     latestDisplay.current = { ...latestDisplay.current, error: null, buttonLabel: '여는 중…' };
     try {
-      const result = await purchaseEpisode(selectedEpisode.uuid);
+      const request = purchaseEpisode(selectedEpisode.uuid);
+      pendingPurchase.current = request;
+      const result = await request;
       if (!mounted.current || !isCurrentSession(version) || requestId !== purchaseRequest.current) return;
       beginClose({ kind: 'purchase', episode: selectedEpisode, version });
       setPoints(result.availablePoints);
@@ -207,10 +237,11 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
       const sessionExpiry = sessionExpiredRef.current && error instanceof ApiError
         && error.status === 401 && error.errorCode === 'AUTH_INVALID_TOKEN';
       if (mounted.current && isCurrentSession(version) && requestId === purchaseRequest.current && !sessionExpiry) {
-        setPurchaseError(getErrorMessage(error));
+        if (!handleError(error)) setPurchaseError(getErrorMessage(error));
       }
     } finally {
       if (mounted.current && requestId === purchaseRequest.current) {
+        pendingPurchase.current = null;
         inFlight.current = false;
         setPurchasing(false);
       }
@@ -220,8 +251,17 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
   const pressPrimary = (event: GestureResponderEvent) => {
     // 창을 연 Enter가 그대로 포인트를 쓰지 않게, 창이 열린 직후의 키보드 입력은 버린다.
     if (isKeyboardPress(event) && Date.now() - openedAt.current < KEYBOARD_PRESS_GUARD_MS) return;
+    if (closing.current || !episode) return;
+    if (alreadyAvailable) {
+      beginClose({ kind: 'purchase', episode, version: sessionVersion });
+      return;
+    }
+    if (isRestoring || accessBlocked) return;
     if (canPurchase) void purchase();
-    else if (ad.canWatch) void ad.watch();
+    else if (ad.canWatch) {
+      purchaseRequest.current += 1;
+      void ad.watch();
+    }
     else beginClose({ kind: 'charge' });
   };
 
@@ -231,7 +271,7 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
       onRequestClose={close} statusBarTranslucent>
       <Animated.View style={[styles.backdrop, { opacity }]}>
         <View style={styles.dialog} accessibilityRole="alert" accessibilityLabel={display.title}>
-          <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="닫기" disabled={purchasing || (adBusy && !(ad.phase === 'watching' && ad.simulated)) || isClosing} onPress={close}>
+          <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="닫기" onPress={close}>
             <Icon name="x" size={20} color={colors.muted} />
           </Pressable>
           <Peeka slot={display.canOpen ? 'loading' : 'locked'} size={88} />
@@ -258,7 +298,10 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
             <AppText weight="medium" style={styles.warningText}>{display.warning}</AppText>
           </View> : null}
           {display.error ? <AppText accessibilityRole="alert" style={styles.error}>{display.error}</AppText> : null}
-          <Button label={display.buttonLabel} disabled={purchasing || adBusy || adLoading || isClosing} onPress={pressPrimary} style={styles.primary} />
+          {accessBlocked ? <PaidAccessNotice access={access}
+            onOnboarding={() => beginClose({ kind: 'onboarding', version: sessionVersion })} /> :
+            <Button label={display.buttonLabel} disabled={(isRestoring && !alreadyAvailable) || purchasing || adBusy || adLoading || isClosing}
+              onPress={pressPrimary} style={styles.primary} />}
           <View style={styles.fineprint}>
             {display.notice ? <AppText style={styles.notice}>{display.notice}</AppText> : null}
             <AppText style={styles.notice}>한 번 연 회차는 다시 볼 때 무료예요.</AppText>

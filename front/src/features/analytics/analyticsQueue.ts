@@ -1,5 +1,6 @@
 import { AppState } from 'react-native';
 import { randomUUID } from 'expo-crypto';
+import { withRequestTimeout } from '../../common/http/requestTimeout';
 import { getInstallId } from './installId';
 
 export type PlaybackEventType = 'playback_start' | 'playback_progress' | 'playback_end';
@@ -74,13 +75,14 @@ export function createAnalyticsQueue({
       events: batch.map(({ occurredAtMs, ...event }) => ({ ...event, occurredAt: new Date(occurredAtMs).toISOString() })),
     };
     try {
-      const response = await fetcher(`${root}/analytics/events`, {
+      const response = await withRequestTimeout((signal) => fetcher(`${root}/analytics/events`, {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         // Lets the last batch leave when a web page is closed; native fetch ignores it.
         keepalive: true,
-      });
+      }));
       if (response.ok) return 'sent';
       if (response.status === 429 || response.status >= 500) return 'retry';
       return 'drop';

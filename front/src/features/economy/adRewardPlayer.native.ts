@@ -1,10 +1,13 @@
 import { Platform } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
-import { SIMULATED_AD_SECONDS, type AdRewardPlayer, type AdRewardShowResult } from './adRewardPlayer';
+import { SIMULATED_AD_SECONDS, type AdRewardPlayer, type AdRewardShowResult } from './adRewardPlayer.shared';
 
-export type { AdRewardPlayer, AdRewardShowResult } from './adRewardPlayer';
+export type { AdRewardPlayer, AdRewardShowResult } from './adRewardPlayer.shared';
 
 type GoogleMobileAds = typeof import('react-native-google-mobile-ads');
+
+const LOAD_OR_SHOW_TIMEOUT_MS = 20_000;
+const OPEN_AD_TIMEOUT_MS = 5 * 60_000;
 
 let cached: AdRewardPlayer | null | undefined;
 
@@ -30,25 +33,54 @@ function createSdkPlayer(ads: GoogleMobileAds, unitId: string): AdRewardPlayer {
   let initialized: Promise<unknown> | null = null;
   return {
     kind: 'sdk',
-    async show(ssv) {
-      initialized ??= ads.default().initialize();
-      await initialized;
+    show(ssv, signal) {
       return new Promise<AdRewardShowResult>((resolve, reject) => {
-        const ad = ads.RewardedAd.createForAdRequest(unitId, { serverSideVerificationOptions: ssv });
+        let settled = false;
         let earned = false;
-        const unsubscribe = [
-          ad.addAdEventListener(ads.RewardedAdEventType.LOADED, () => { void ad.show(); }),
-          ad.addAdEventListener(ads.RewardedAdEventType.EARNED_REWARD, () => { earned = true; }),
-          ad.addAdEventListener(ads.AdEventType.CLOSED, () => {
-            unsubscribe.forEach((remove) => remove());
-            resolve(earned ? 'earned' : 'dismissed');
-          }),
-          ad.addAdEventListener(ads.AdEventType.ERROR, (error) => {
-            unsubscribe.forEach((remove) => remove());
-            reject(error);
-          }),
-        ];
-        ad.load();
+        let awaitingInit: Promise<unknown> | null = null;
+        const unsubscribe: (() => void)[] = [];
+        let timeout: ReturnType<typeof setTimeout>;
+        const finish = (result: AdRewardShowResult | 'failed', error?: unknown) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          signal?.removeEventListener('abort', dismiss);
+          unsubscribe.forEach((remove) => remove());
+          if (awaitingInit && initialized === awaitingInit) initialized = null;
+          if (result === 'failed') reject(error);
+          else resolve(result);
+        };
+        const dismiss = () => finish('dismissed');
+        const fail = (error: unknown) => finish('failed', error);
+        const armTimeout = (ms: number) => {
+          if (settled) return;
+          clearTimeout(timeout);
+          timeout = setTimeout(() => fail(new Error('The rewarded ad timed out.')), ms);
+        };
+
+        if (signal?.aborted) return dismiss();
+        signal?.addEventListener('abort', dismiss);
+        armTimeout(LOAD_OR_SHOW_TIMEOUT_MS);
+        const load = async () => {
+          initialized ??= ads.default().initialize();
+          awaitingInit = initialized;
+          await awaitingInit;
+          awaitingInit = null;
+          if (settled) return;
+          const ad = ads.RewardedAd.createForAdRequest(unitId, { serverSideVerificationOptions: ssv });
+          unsubscribe.push(ad.addAdEventListener(ads.RewardedAdEventType.LOADED, () => {
+            if (settled) return;
+            armTimeout(LOAD_OR_SHOW_TIMEOUT_MS);
+            void Promise.resolve().then(() => { if (!settled) return ad.show(); }).catch(fail);
+          }));
+          // Once fullscreen playback starts, allow the whole ad to play before the missing-close fallback.
+          unsubscribe.push(ad.addAdEventListener(ads.AdEventType.OPENED, () => armTimeout(OPEN_AD_TIMEOUT_MS)));
+          unsubscribe.push(ad.addAdEventListener(ads.RewardedAdEventType.EARNED_REWARD, () => { earned = true; }));
+          unsubscribe.push(ad.addAdEventListener(ads.AdEventType.CLOSED, () => finish(earned ? 'earned' : 'dismissed')));
+          unsubscribe.push(ad.addAdEventListener(ads.AdEventType.ERROR, fail));
+          ad.load();
+        };
+        void load().catch(fail);
       });
     },
   };

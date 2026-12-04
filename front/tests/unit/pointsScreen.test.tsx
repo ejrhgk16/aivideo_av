@@ -7,11 +7,14 @@ import { getPointHistory, type PointHistoryItem, type PointHistoryPage } from '@
 import { completeAdRewardClaim, getAdRewardOffers, getPointBalance, startAdRewardClaim } from '@/features/economy/adRewards';
 import { getAdRewardPlayer } from '@/features/economy/adRewardPlayer';
 import { useUser, type User } from '@/features/user/UserProvider';
+import { getPaidProfile, requestGuardianConsent } from '@/features/user/guardianConsent';
 import { PointsScreen } from '@/screens/PointsScreen';
 import { palettes } from '@/common/theme/tokens';
+import { ApiError } from '@/common/http/api';
 
 jest.mock('@/features/economy/pointHistory', () => ({ getPointHistory: jest.fn() }));
 jest.mock('@/features/user/UserProvider', () => ({ useUser: jest.fn() }));
+jest.mock('@/features/user/guardianConsent', () => ({ getPaidProfile: jest.fn(), requestGuardianConsent: jest.fn() }));
 jest.mock('@/features/economy/adRewards', () => ({
   getPointBalance: jest.fn(), getAdRewardOffers: jest.fn(), startAdRewardClaim: jest.fn(), completeAdRewardClaim: jest.fn(),
 }));
@@ -47,6 +50,7 @@ function renderPoints(initial: ReturnType<typeof useUser> = makeSession(makeUser
     index: Route,
     away: () => <Text>다른 화면</Text>,
     'auth/login': () => <Text>로그인 화면</Text>,
+    'auth/onboarding': () => <Text>첫 이용 설정 화면</Text>,
     account: () => <Text>계정 화면</Text>,
   }, { initialUrl: tab ? `/?tab=${tab}` : '/' });
   return { ...view, setSession: (next: ReturnType<typeof useUser>) => act(() => setSession(next)) };
@@ -68,6 +72,9 @@ const claim = { claimUuid: 'claim-1', offerUuid: 'offer-1', rewardPoints: 20, ex
   ssv: { userId: 'hash', customData: 'claim-1' } };
 
 beforeEach(() => {
+  jest.mocked(getPaidProfile).mockResolvedValue({
+    uuid: 'user-a', onboardingRequired: false, guardianConsent: { underAge: false, status: 'NONE', required: false },
+  });
   jest.mocked(getPointBalance).mockResolvedValue({ availablePoints: 1234 });
   jest.mocked(getAdRewardOffers).mockResolvedValue({ offers: [offer()] });
   jest.mocked(startAdRewardClaim).mockResolvedValue(claim);
@@ -331,4 +338,46 @@ test('an ad reward error from the server is shown under the reward', async () =>
   await userEvent.setup().press(await screen.findByRole('button', { name: '광고 보고 20P 받기' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('네트워크 연결을 확인하고 다시 시도해 주세요.');
   view.unmount();
+});
+
+test('a minor can request consent and see its pending state without starting an ad', async () => {
+  jest.mocked(getPaidProfile).mockResolvedValue({
+    uuid: 'user-a', onboardingRequired: false, guardianConsent: { underAge: true, status: 'NONE', required: true },
+  });
+  jest.mocked(requestGuardianConsent).mockResolvedValue({ underAge: true, status: 'PENDING', required: true });
+  renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
+  await userEvent.setup().press(await screen.findByRole('button', { name: '보호자 동의 요청하기' }));
+  expect(await screen.findByText('보호자 동의를 기다리고 있어요.')).toBeOnTheScreen();
+  expect(requestGuardianConsent).toHaveBeenCalledTimes(1);
+  expect(getAdRewardOffers).not.toHaveBeenCalled();
+  expect(startAdRewardClaim).not.toHaveBeenCalled();
+});
+
+test('a server onboarding denial leads to first-use setup instead of showing an ad', async () => {
+  jest.mocked(startAdRewardClaim).mockRejectedValueOnce(new ApiError(403, 'ONBOARDING_REQUIRED'));
+  const view = renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
+  const user = userEvent.setup();
+  await user.press(await screen.findByRole('button', { name: '광고 보고 20P 받기' }));
+  await user.press(await screen.findByRole('button', { name: '첫 이용 설정하기' }));
+  expect(await screen.findByText('첫 이용 설정 화면')).toBeOnTheScreen();
+  expect(view.getPathname()).toBe('/auth/onboarding');
+  expect(completeAdRewardClaim).not.toHaveBeenCalled();
+});
+
+test('guardian consent denial shows the reason without showing an ad or crediting points', async () => {
+  jest.mocked(startAdRewardClaim).mockRejectedValueOnce(new ApiError(403, 'GUARDIAN_CONSENT_REQUIRED'));
+  const show = jest.fn();
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'sdk', show });
+  const session = makeSession(makeUser('user-a'), 1234, 1);
+  renderPoints(session, 'charge');
+  const watch = await screen.findByRole('button', { name: '광고 보고 20P 받기' });
+  // Opening the screen reconciles the current balance before the user requests a reward.
+  expect(session.setPoints).toHaveBeenCalledWith(1234);
+  jest.mocked(session.setPoints).mockClear();
+  await userEvent.setup().press(watch);
+  expect(await screen.findByText('보호자 동의가 필요해요.')).toBeOnTheScreen();
+  expect(startAdRewardClaim).toHaveBeenCalledWith('offer-1');
+  expect(show).not.toHaveBeenCalled();
+  expect(completeAdRewardClaim).not.toHaveBeenCalled();
+  expect(session.setPoints).not.toHaveBeenCalled();
 });
