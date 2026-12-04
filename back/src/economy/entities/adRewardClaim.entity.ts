@@ -31,6 +31,10 @@ export class AdRewardClaim extends AuditedEntity {
   @Column({ name: 'reward_date_kst', type: 'date' })
   rewardDateKst!: string;
 
+  /** Amount promised when the claim started; paid even if an operator edits the offer meanwhile. Null on old rows. */
+  @Column({ name: 'reward_points', type: 'int', nullable: true })
+  rewardPoints!: number | null;
+
   @Column({
     name: 'provider_event_id',
     type: 'varchar',
