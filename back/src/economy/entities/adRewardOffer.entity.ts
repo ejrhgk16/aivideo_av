@@ -22,4 +22,14 @@ export class AdRewardOffer extends AuditedEntity {
 
   @Column({ name: 'is_active', type: 'tinyint', width: 1, default: 1 })
   isActive!: boolean;
+
+  /**
+   * AdMob rewarded ad unit per platform (`ca-app-pub-…/…`). AdMob pays the amount set on the unit, so each offer
+   * needs its own unit whose reward amount equals reward_points. With AdMob, an offer without any unit is hidden.
+   */
+  @Column({ name: 'ad_unit_id_android', type: 'varchar', length: 100, nullable: true })
+  adUnitIdAndroid!: string | null;
+
+  @Column({ name: 'ad_unit_id_ios', type: 'varchar', length: 100, nullable: true })
+  adUnitIdIos!: string | null;
 }

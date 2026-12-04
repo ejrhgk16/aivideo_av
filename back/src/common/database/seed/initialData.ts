@@ -359,7 +359,7 @@ const pointProducts = [
 
 const adRewardOffers = [
   { uuid: fixedId(9, 1), code: 'AD_REWARD_DEFAULT', rewardPoints: 20, dailyLimit: 5, isActive: true },
-  { uuid: fixedId(9, 2), code: 'AD_REWARD_BONUS', rewardPoints: 50, dailyLimit: 2, isActive: true },
+  { uuid: fixedId(9, 2), code: 'AD_REWARD_BONUS', rewardPoints: 50, dailyLimit: 2, isActive: false },
 ];
 
 const newEpisode = {

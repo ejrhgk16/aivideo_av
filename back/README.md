@@ -151,9 +151,33 @@ Google·카카오·네이버 로그인은 서버 측 인가 코드 방식이다.
 - 로컬 개발(`NODE_ENV=development`)은 기본 `AD_REWARD_PROVIDER=dev`라 AdMob 없이 앱의 개발용 광고 화면이나 테스트 광고로 끝까지 확인할 수 있다.
 - 운영은 `AD_REWARD_PROVIDER`를 비우거나 `admob`으로 두고 `ADMOB_REWARDED_AD_UNIT_IDS`를 채운다. AdMob 콘솔의 광고 단위 → 서버 측 확인 URL에 `https://{API 도메인}/ad-rewards/ssv/admob`을 등록한다. 서버는 Google 공개 키(`https://www.gstatic.com/admob/reward/verifier-keys.json`)를 받아야 하므로 이 주소로 나가는 HTTPS를 막지 않는다.
 - `ADMOB_REWARDED_AD_UNIT_IDS`에는 보상형 광고 단위 ID(`ca-app-pub-…/…`, 슬래시)만 넣는다. 앱 ID(`ca-app-pub-…~…`, 물결)는 SSV의 `ad_unit`과 맞을 수 없어 넣으면 서버가 시작하지 않는다. 앱 ID는 프론트 빌드 환경(`ADMOB_*_APP_ID`, [프론트 광고 보상](../front/README.md#광고-보상))에 넣는다.
-- 운영 보상 행은 `db:migration:run`이 넣는다(`AD_REWARD_DEFAULT` 20P·하루 5번, `AD_REWARD_BONUS` 50P·하루 2번, 둘 다 활성, uuid는 개발 seed와 같음). 같은 uuid·code 행이 있으면 아무 값도 바꾸지 않으므로 다시 실행해도 관리자가 바꾼 값이 유지된다. 되돌리기(`down`)는 시도(`ad_reward_claims`)가 가리키지 않는 두 행만 지운다(FK가 없어 기록을 지키려고 남김).
+- 운영 보상 행은 `db:migration:run`이 넣는다(`AD_REWARD_DEFAULT` 20P·하루 5번, `AD_REWARD_BONUS` 50P·하루 2번, uuid는 개발 seed와 같음). 출시는 20P만 연다: `DeactivateBonusAdReward20261206000001`이 이미 들어간 50P 행을 끄고(개발 seed도 50P는 비활성), 되돌리기(`down`)는 다시 켠다. 같은 uuid·code 행이 있으면 아무 값도 바꾸지 않으므로 다시 실행해도 관리자가 바꾼 값이 유지된다. 되돌리기(`down`)는 시도(`ad_reward_claims`)가 가리키지 않는 두 행만 지운다(FK가 없어 기록을 지키려고 남김).
 - 보상 포인트·하루 횟수·활성 여부는 [관리자 화면](../admin/README.md#광고-보상) `/ad-rewards`에서 바꾼다. SSV `reward_amount`가 보상의 `reward_points`와 다르면 거절되므로, 보상 포인트를 바꾸면 AdMob 콘솔 광고 단위의 보상 수량도 같은 값으로 바꾼다.
-- 앱은 플랫폼마다 광고 단위 하나로 모든 보상을 보여 준다. 광고 단위 하나에는 보상 수량이 하나뿐이라 20P와 50P를 둘 다 지급하려면 보상별 광고 단위와 앱 연결이 더 필요하다(미구현). 그 전까지 광고 단위 보상 수량과 다른 보상(예: 20으로 설정했다면 `AD_REWARD_BONUS`)은 관리자 화면에서 끈다.
+- 보상마다 광고 단위를 둔다(`ad_unit_id_android`·`ad_unit_id_ios`, 마이그레이션 `AddAdUnitsAndGuardianConsent20261206000000`). AdMob 모드에서는 단위가 연결된(빈 문자열·공백만 있는 값은 없는 것으로 봄) 보상만 목록에 나오고 시작할 수 있으며, SSV의 `ad_unit`이 그 보상의 단위가 아니거나 보상에 단위가 없으면 거절한다. 광고 단위 하나에는 보상 수량이 하나뿐이므로 50P를 다시 열려면 AdMob에서 보상 수량 50짜리 단위를 만들어 연결한 뒤 켠다.
+
+### 출시 배포 절차(광고 보상·보호자 동의)
+
+관리자 화면에 광고 단위 입력칸과 보호자 동의 처리 화면이 생기기 전까지는 아래 SQL로 처리한다. **1번을 빠뜨리면 AdMob 모드에서 광고 보상 상품이 하나도 보이지 않는다.**
+
+1. `db:migration:run` 뒤, 앱이 지금 쓰는 광고 단위(보상 수량 20)를 20P 보상에 연결한다. 같은 단위가 `ADMOB_REWARDED_AD_UNIT_IDS`에도 있어야 한다.
+   ```sql
+   UPDATE ad_reward_offers
+      SET ad_unit_id_android = 'ca-app-pub-…/…', ad_unit_id_ios = 'ca-app-pub-…/…', updated_at = CURRENT_TIMESTAMP(3)
+    WHERE code = 'AD_REWARD_DEFAULT';
+   SELECT code, reward_points, is_active, ad_unit_id_android, ad_unit_id_ios FROM ad_reward_offers;  -- 20P만 활성·단위 있음
+   ```
+2. 보호자 동의 완료(`GRANTED`)는 API로 만들 수 없다. 실제 보호자 확인 절차를 거친 사용자만, 확인 기록을 남긴 뒤 운영자가 기록한다.
+   ```sql
+   UPDATE users SET guardian_consent_status = 'GRANTED', guardian_consent_updated_at = CURRENT_TIMESTAMP(3), updated_at = CURRENT_TIMESTAMP(3)
+    WHERE uuid = '<사용자 uuid>' AND guardian_consent_status IN ('NONE', 'PENDING');
+   ```
+3. 온보딩(생년월일 입력)을 끝내지 않은 소비자 계정은 나이를 알 수 없어 구매·광고 보상이 403 `ONBOARDING_REQUIRED`로 막힌다. 생년월일을 지어 넣는 보정은 하지 않는다(동의 규칙을 건너뛰게 됨). 앱이 `onboardingRequired`(소셜 로그인 응답·`GET /me`)나 이 오류로 온보딩 화면에 보낸다. 대상 수는 아래로 확인한다.
+   ```sql
+   SELECT account_type, COUNT(*) FROM users
+    WHERE account_type NOT IN ('OPERATOR', 'PARTNER') AND status = 'ACTIVE' AND onboarding_completed_at IS NULL
+    GROUP BY account_type;
+   ```
+   보호자 동의 검사는 `OPERATOR`·`PARTNER`만 빼고 모든 계정 유형(`MEMBER`·`GUEST` 등)에 적용된다.
 
 ## 분석 일별 집계
 

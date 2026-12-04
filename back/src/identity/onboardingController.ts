@@ -1,7 +1,7 @@
-import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { InvalidOnboardingInputException } from '../common/error/error.customExceptions.js';
-import type { OnboardingResponse } from './identityResponses.js';
+import type { GuardianConsentResponse, MeResponse, OnboardingResponse } from './identityResponses.js';
 import { JwtAuthGuard } from './jwtAuthGuard.js';
 import { OnboardingService, REQUIRED_TERMS_VERSIONS } from './onboardingService.js';
 
@@ -54,5 +54,17 @@ export class OnboardingController {
     const birthDate = parseBirthDate(input.birthDate);
     assertRequiredAgreements(input.agreements);
     return this.onboardingService.complete(request.user.uuid, { birthDate });
+  }
+
+  /** Who am I, and is the guardian-consent rule blocking purchase and ad rewards right now. */
+  @Get()
+  me(@Req() request: AuthenticatedRequest): Promise<MeResponse> {
+    return this.onboardingService.me(request.user.uuid);
+  }
+
+  @Post('guardian-consent/request')
+  @HttpCode(200)
+  requestGuardianConsent(@Req() request: AuthenticatedRequest): Promise<GuardianConsentResponse> {
+    return this.onboardingService.requestGuardianConsent(request.user.uuid);
   }
 }

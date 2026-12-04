@@ -2,10 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AD_REWARD_CLAIM_TTL_MS,
   AdRewardService,
+  adUnitKey,
   decideCompletion,
   kstDate,
+  offerAdUnitKeys,
+  promisedRewardPoints,
   type CompletionSource,
 } from '../../../src/economy/adRewardService.js';
+import { User } from '../../../src/identity/entities/index.js';
+import { AdRewardClaim, AdRewardOffer, PointTransaction, Wallet } from '../../../src/economy/entities/index.js';
 import {
   AdMobSsvVerifier,
   DevAdRewardVerifier,
@@ -19,6 +24,8 @@ import {
   AdRewardDailyLimitExceededException,
   AdRewardNotVerifiedException,
   AdRewardSsvRejectedException,
+  GuardianConsentRequiredException,
+  OnboardingRequiredException,
 } from '../../../src/common/error/error.customExceptions.js';
 
 const startedAt = new Date('2026-12-03T03:00:00.000Z');
@@ -77,8 +84,28 @@ describe('decideCompletion', () => {
     expect(decide({ source: ssv({ rewardAmount: 10 }) })).toBe('REWARD_MISMATCH');
   });
 
+  it('refuses an SSV callback from an ad unit that is not the offer\'s', () => {
+    expect(decide({ source: ssv({ adUnitMatchesOffer: false }) })).toBe('REWARD_MISMATCH');
+    expect(decide({ source: ssv({ adUnitMatchesOffer: true }) })).toBe('GRANT');
+    expect(decide({ source: ssv({ adUnitMatchesOffer: undefined }) })).toBe('GRANT');
+  });
+
   it.each(['REJECTED', 'ABANDONED'])('refuses %s claims', (status) => {
     expect(decide({ claim: { status, startedAt, providerEventId: null } })).toBe('CLAIM_CLOSED');
+  });
+});
+
+describe('ad unit and promised amount helpers', () => {
+  it('compares ad units by the numeric part AdMob sends', () => {
+    expect(adUnitKey('ca-app-pub-3940256099942544/5224354917')).toBe('5224354917');
+    expect(adUnitKey(' 5224354917 ')).toBe('5224354917');
+    expect(offerAdUnitKeys({ adUnitIdAndroid: 'ca-app-pub-1/111', adUnitIdIos: null })).toEqual(['111']);
+    expect(offerAdUnitKeys({ adUnitIdAndroid: ' ', adUnitIdIos: 'ca-app-pub-1/222' })).toEqual(['222']);
+  });
+
+  it('pays the amount recorded at start, or the offer for claims made before it was recorded', () => {
+    expect(promisedRewardPoints({ rewardPoints: 20 }, { rewardPoints: 30 })).toBe(20);
+    expect(promisedRewardPoints({ rewardPoints: null }, { rewardPoints: 30 })).toBe(30);
   });
 });
 
@@ -145,6 +172,8 @@ describe('AdRewardService.completeClaim', () => {
     ['EXPIRED', AdRewardClaimExpiredException],
     ['DAILY_LIMIT', AdRewardDailyLimitExceededException],
     ['CLAIM_CLOSED', AdRewardClaimRejectedException],
+    ['GUARDIAN_CONSENT_REQUIRED', GuardianConsentRequiredException],
+    ['ONBOARDING_REQUIRED', OnboardingRequiredException],
   ])('maps %s to its error', async (decision, error) => {
     const { service, complete } = createService({ dev: true });
     complete.mockResolvedValue(result(decision));
@@ -162,7 +191,7 @@ describe('AdRewardService.handleAdMobCallback', () => {
     complete.mockResolvedValue(result('GRANT'));
     await expect(service.handleAdMobCallback('q')).resolves.toEqual({ result: 'GRANTED' });
     expect(complete).toHaveBeenCalledWith(3, 7, {
-      kind: 'ssv', providerEventId: 'admob:tx-1', rewardAmount: 20, providerEventUsedElsewhere: false,
+      kind: 'ssv', providerEventId: 'admob:tx-1', rewardAmount: 20, providerEventUsedElsewhere: false, adUnit: '1234567890',
     });
   });
 
@@ -192,7 +221,7 @@ describe('AdRewardService.handleAdMobCallback', () => {
     expect(complete).not.toHaveBeenCalled();
   });
 
-  it.each(['EVENT_REUSED', 'REWARD_MISMATCH', 'EXPIRED', 'DAILY_LIMIT', 'CLAIM_CLOSED'])(
+  it.each(['EVENT_REUSED', 'REWARD_MISMATCH', 'EXPIRED', 'DAILY_LIMIT', 'CLAIM_CLOSED', 'GUARDIAN_CONSENT_REQUIRED'])(
     'rejects a %s decision', async (decision) => {
       const { service, complete } = createService({ dev: false, event });
       complete.mockResolvedValue(result(decision));
@@ -200,4 +229,188 @@ describe('AdRewardService.handleAdMobCallback', () => {
       expect(error).toBeInstanceOf(AdRewardSsvRejectedException);
       expect(error.reason).toBe(decision.toLowerCase());
     });
+});
+
+/** Runs the real grant transaction against an in-memory stand-in for the four tables it touches. */
+function createGrantFixture(options: { dev: boolean }) {
+  const state = {
+    wallet: { userId: 7, availablePoints: 100 },
+    claim: {
+      id: 3, uuid: claimUuid, userId: 7, adRewardOfferId: 1, status: 'STARTED', rewardDateKst: kstDate(new Date()),
+      rewardPoints: 20 as number | null, providerEventId: null as string | null, startedAt: new Date(),
+    },
+    offer: {
+      id: 1, uuid: 'offer-1', rewardPoints: 20, dailyLimit: 5, isActive: true,
+      adUnitIdAndroid: 'ca-app-pub-1/111' as string | null, adUnitIdIos: 'ca-app-pub-1/222' as string | null,
+    },
+    user: {
+      id: 7, uuid: userUuid, accountType: 'MEMBER', birthDate: '2000-01-01' as string | null,
+      onboardingCompletedAt: new Date('2026-12-01T00:00:00.000Z') as Date | null, guardianConsentStatus: 'NONE',
+    },
+    transactions: [] as Array<Record<string, unknown>>,
+  };
+  const builder = (getOne: () => unknown, extra: Record<string, unknown> = {}) => {
+    const b: Record<string, unknown> = {};
+    for (const name of ['where', 'andWhere', 'setLock', 'innerJoin', 'select', 'addSelect']) b[name] = () => b;
+    b.getOne = async () => getOne();
+    b.getOneOrFail = async () => getOne();
+    b.getCount = async () => 0;
+    b.getExists = async () => false;
+    return Object.assign(b, extra);
+  };
+  const manager = {
+    getRepository(entity: unknown) {
+      if (entity === Wallet) return {
+        createQueryBuilder: () => builder(() => state.wallet),
+        update: async (_w: unknown, values: { availablePoints: number }) => { state.wallet.availablePoints = values.availablePoints; },
+      };
+      if (entity === AdRewardClaim) return {
+        createQueryBuilder: () => builder(() => state.claim),
+        update: async (_w: unknown, values: Record<string, unknown>) => { Object.assign(state.claim, values); },
+      };
+      if (entity === AdRewardOffer) return { createQueryBuilder: () => builder(() => state.offer) };
+      if (entity === User) return { createQueryBuilder: () => builder(() => state.user) };
+      if (entity === PointTransaction) return {
+        create: (row: Record<string, unknown>) => row,
+        save: async (row: Record<string, unknown>) => { state.transactions.push(row); return { ...row, id: 99 }; },
+      };
+      throw new Error('Unexpected repository');
+    },
+  };
+  const dataSource = { transaction: async (_iso: string, work: (m: unknown) => unknown) => work(manager) };
+  const adMob = new AdMobSsvVerifier({ getKey: async () => null }, new Set());
+  const verifier = options.dev ? new DevAdRewardVerifier() : adMob;
+  const service = new AdRewardService(dataSource as never, verifier as never, adMob);
+  const complete = (source: CompletionSource & { adUnit?: string }) =>
+    (service as unknown as { complete: (id: number, user: number, s: unknown) => Promise<{ decision: string; rewardPoints: number }> })
+      .complete(3, 7, source);
+  return { state, complete };
+}
+
+describe('AdRewardService grant transaction', () => {
+  const ssvSource = (adUnit: string, rewardAmount = 20) => ({
+    kind: 'ssv' as const, providerEventId: 'admob:tx-9', rewardAmount, providerEventUsedElsewhere: false, adUnit,
+  });
+
+  it('pays the amount promised at start even after an operator edits the offer', async () => {
+    const { state, complete } = createGrantFixture({ dev: true });
+    state.offer.rewardPoints = 50;
+    const result = await complete({ kind: 'client', clientCompletionGrants: true });
+    expect(result).toMatchObject({ decision: 'GRANT', rewardPoints: 20 });
+    expect(state.wallet.availablePoints).toBe(120);
+    expect(state.transactions[0]).toMatchObject({ amount: 20, balanceAfter: 120 });
+  });
+
+  it('grants an SSV callback from either of the offer\'s units and refuses any other unit', async () => {
+    const ok = createGrantFixture({ dev: false });
+    await expect(ok.complete(ssvSource('222'))).resolves.toMatchObject({ decision: 'GRANT' });
+    const other = createGrantFixture({ dev: false });
+    await expect(other.complete(ssvSource('333'))).resolves.toMatchObject({ decision: 'REWARD_MISMATCH' });
+    expect(other.state.claim.status).toBe('REJECTED');
+    expect(other.state.transactions).toHaveLength(0);
+  });
+
+  it.each([
+    ['no unit', null, null],
+    ['only blank units', '  ', ''],
+  ])('refuses every SSV callback for an offer with %s', async (_label, android, ios) => {
+    const { state, complete } = createGrantFixture({ dev: false });
+    state.offer.adUnitIdAndroid = android;
+    state.offer.adUnitIdIos = ios;
+    await expect(complete(ssvSource('222'))).resolves.toMatchObject({ decision: 'REWARD_MISMATCH' });
+    expect(state.claim.status).toBe('REJECTED');
+    expect(state.transactions).toHaveLength(0);
+  });
+
+  it('checks the SSV amount against the promised amount, not the edited offer', async () => {
+    const { state, complete } = createGrantFixture({ dev: false });
+    state.offer.rewardPoints = 50;
+    await expect(complete(ssvSource('111', 20))).resolves.toMatchObject({ decision: 'GRANT', rewardPoints: 20 });
+  });
+
+  it('pays nothing to a minor without consent and leaves the claim open', async () => {
+    const { state, complete } = createGrantFixture({ dev: false });
+    state.user.birthDate = '2016-05-05';
+    await expect(complete(ssvSource('111'))).resolves.toMatchObject({ decision: 'GUARDIAN_CONSENT_REQUIRED' });
+    expect(state.claim.status).toBe('STARTED');
+    expect(state.wallet.availablePoints).toBe(100);
+    expect(state.transactions).toHaveLength(0);
+  });
+
+  it('pays nothing to a member who has not finished onboarding', async () => {
+    const { state, complete } = createGrantFixture({ dev: true });
+    state.user.onboardingCompletedAt = null;
+    state.user.birthDate = null;
+    await expect(complete({ kind: 'client', clientCompletionGrants: true }))
+      .resolves.toMatchObject({ decision: 'ONBOARDING_REQUIRED' });
+    expect(state.transactions).toHaveLength(0);
+  });
+});
+
+describe('AdRewardService.startClaim', () => {
+  function startFixture(options: { dev: boolean; user?: Record<string, unknown> }) {
+    const inserted: Array<Record<string, unknown>> = [];
+    const offerFilters: string[] = [];
+    const offer = {
+      id: 1, uuid: 'offer-1', rewardPoints: 20, dailyLimit: 5, isActive: true,
+      adUnitIdAndroid: 'ca-app-pub-1/111', adUnitIdIos: null,
+    };
+    const user = options.user ?? {
+      id: 7, uuid: userUuid, accountType: 'MEMBER', birthDate: '2000-01-01',
+      onboardingCompletedAt: new Date('2026-12-01T00:00:00.000Z'), guardianConsentStatus: 'NONE',
+    };
+    const builder = (result: unknown) => {
+      const b: Record<string, unknown> = {
+        where: () => b,
+        andWhere: (condition: string) => { offerFilters.push(condition); return b; },
+        getOne: async () => result,
+        getCount: async () => 0,
+      };
+      return b;
+    };
+    const manager = {
+      getRepository(entity: unknown) {
+        if (entity === User) return { createQueryBuilder: () => builder(user) };
+        if (entity === AdRewardOffer) return { createQueryBuilder: () => builder(offer) };
+        if (entity === AdRewardClaim) return {
+          createQueryBuilder: () => builder(null),
+          insert: async (row: Record<string, unknown>) => { inserted.push(row); },
+        };
+        throw new Error('Unexpected repository');
+      },
+    };
+    const adMob = new AdMobSsvVerifier({ getKey: async () => null }, new Set());
+    const verifier = options.dev ? new DevAdRewardVerifier() : adMob;
+    const service = new AdRewardService({ manager } as never, verifier as never, adMob);
+    return { service, inserted, offerFilters };
+  }
+
+  it('records the promised amount on the claim and returns the offer\'s ad units', async () => {
+    const { service, inserted, offerFilters } = startFixture({ dev: false });
+    const started = await service.startClaim(userUuid, 'offer-1', new Date('2026-12-06T01:00:00.000Z'));
+    expect(inserted[0]).toMatchObject({ rewardPoints: 20, status: 'STARTED', rewardDateKst: '2026-12-06' });
+    expect(started).toMatchObject({ rewardPoints: 20, adUnitIds: { android: 'ca-app-pub-1/111', ios: null } });
+    // With AdMob an offer without any ad unit cannot be started.
+    expect(offerFilters).toContain(
+      "(NULLIF(TRIM(offer.adUnitIdAndroid), '') IS NOT NULL OR NULLIF(TRIM(offer.adUnitIdIos), '') IS NOT NULL)",
+    );
+  });
+
+  it('does not require an ad unit with the dev verifier', async () => {
+    const { service, offerFilters } = startFixture({ dev: true });
+    await service.startClaim(userUuid, 'offer-1');
+    expect(offerFilters).toContain('1 = 1');
+  });
+
+  it('refuses to start a claim for a minor without consent', async () => {
+    const { service, inserted } = startFixture({
+      dev: false,
+      user: {
+        id: 7, uuid: userUuid, accountType: 'MEMBER', birthDate: '2016-05-05',
+        onboardingCompletedAt: new Date('2026-12-01T00:00:00.000Z'), guardianConsentStatus: 'PENDING',
+      },
+    });
+    await expect(service.startClaim(userUuid, 'offer-1')).rejects.toBeInstanceOf(GuardianConsentRequiredException);
+    expect(inserted).toHaveLength(0);
+  });
 });
