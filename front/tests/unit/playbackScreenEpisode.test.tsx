@@ -12,6 +12,7 @@ import { saveWatchProgress } from '@/features/playback/watchProgress';
 import { completeAdRewardClaim, getAdRewardOffers, startAdRewardClaim } from '@/features/economy/adRewards';
 import { getAdRewardPlayer } from '@/features/economy/adRewardPlayer';
 import { useUser } from '@/features/user/UserProvider';
+import { getPaidProfile } from '@/features/user/guardianConsent';
 import type { DramaContent } from '@/features/drama/dramaResponses';
 import type { EpisodePlayback } from '@/features/playback/playbackResponses';
 import type { User } from '@/features/user/sessionClient';
@@ -26,6 +27,7 @@ jest.mock('@/features/playback/watchProgress', () => {
   return { ...actual, saveWatchProgress: jest.fn() };
 });
 jest.mock('@/features/user/UserProvider', () => ({ useUser: jest.fn() }));
+jest.mock('@/features/user/guardianConsent', () => ({ getPaidProfile: jest.fn(), requestGuardianConsent: jest.fn() }));
 jest.mock('@/features/economy/adRewards', () => ({
   getAdRewardOffers: jest.fn(), startAdRewardClaim: jest.fn(), completeAdRewardClaim: jest.fn(),
 }));
@@ -168,6 +170,9 @@ function emit(player: (typeof mockVideoPlayers)[number], name: 'timeUpdate' | 's
 }
 
 beforeEach(() => {
+  jest.mocked(getPaidProfile).mockResolvedValue({
+    uuid: member.uuid, onboardingRequired: false, guardianConsent: { underAge: false, status: 'NONE', required: false },
+  });
   animations.length = 0;
   originalFetch = globalThis.fetch;
   originalRouterImportMode = process.env.EXPO_ROUTER_IMPORT_MODE;
@@ -732,7 +737,7 @@ async function playToEnd(episodes: Episode[], session = makeSession()) {
   await act(async () => undefined);
   const player = mockVideoPlayers[mockVideoPlayers.length - 1];
   emit(player, 'playingChange', { isPlaying: false });
-  emit(player, 'playToEnd', {});
+  await act(async () => { player.emit('playToEnd', {}); });
   return { view, player };
 }
 
@@ -742,6 +747,7 @@ test('end card offers the free next episode with one primary and never advances 
     endEpisode({ uuid: 'episode-2', episodeNumber: 2, title: '엇갈린 밤', synopsis: '문이 닫히기 전에 돌아와.' }),
   ]);
   expect(screen.getByText('1화 끝')).toBeOnTheScreen();
+  expect(getPaidProfile).not.toHaveBeenCalled();
   expect(screen.getByRole('header', { name: '다음 · 2화 엇갈린 밤' })).toBeOnTheScreen();
   expect(screen.getByText('“문이 닫히기 전에 돌아와.”')).toBeOnTheScreen();
   expect(screen.queryByText(/내 포인트/)).not.toBeOnTheScreen();
@@ -769,8 +775,22 @@ test('end card for a locked next episode shows price and balance and opens the u
   expect(screen.getByRole('header', { name: '다음 · 2화' })).toBeOnTheScreen();
   expect(screen.getByText('2화 · 50P · 내 포인트 120P')).toBeOnTheScreen();
   expect(screen.queryByRole('header', { name: '2화 열기' })).not.toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '50P로 2화 열기' }));
+  await userEvent.setup().press(await screen.findByRole('button', { name: '50P로 2화 열기' }));
   expect(await screen.findByRole('header', { name: '2화 열기' })).toBeOnTheScreen();
+});
+
+test.each([10, 120])('a locked end card shows pending guardian consent at a balance of %d points', async points => {
+  jest.mocked(getPaidProfile).mockResolvedValue({
+    uuid: member.uuid, onboardingRequired: false, guardianConsent: { underAge: true, status: 'PENDING', required: true },
+  });
+  await playToEnd([
+    endEpisode({ uuid: 'episode-1', episodeNumber: 1 }),
+    endEpisode({ uuid: 'episode-2', episodeNumber: 2, pricePoints: 50, isUnlocked: false }),
+  ], makeSession({ points }));
+  expect(await screen.findByText('보호자 동의를 기다리고 있어요.')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /포인트 확인하기|50P로 2화 열기|광고 보고/ })).not.toBeOnTheScreen();
+  expect(getAdRewardOffers).not.toHaveBeenCalled();
+  expect(startAdRewardClaim).not.toHaveBeenCalled();
 });
 
 test('end card offers an ad reward to a member without enough points and applies the new balance', async () => {
@@ -806,7 +826,7 @@ test('end card without an ad player sends a short member to the points screen, a
     endEpisode({ uuid: 'episode-2', episodeNumber: 2, pricePoints: 50, isUnlocked: false }),
   ], makeSession({ points: 10 }));
   expect(screen.getByText('2화 · 50P · 내 포인트 10P')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '포인트 확인하기' }));
+  await userEvent.setup().press(await screen.findByRole('button', { name: '포인트 확인하기' }));
   expect(await screen.findByText('포인트 화면')).toBeOnTheScreen();
   expect(short.view.getPathname()).toBe('/points');
   short.view.unmount();

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { Animated, Modal, Platform } from 'react-native';
 import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { ApiError } from '@/common/http/api';
 import { getErrorMessage } from '@/common/http/errorMessages';
 import type { DramaContent } from '@/features/drama/dramaContent';
@@ -9,6 +10,8 @@ import { purchaseEpisode } from '@/features/economy/episodePurchase';
 import { completeAdRewardClaim, getAdRewardOffers, getPointBalance, startAdRewardClaim } from '@/features/economy/adRewards';
 import { getAdRewardPlayer } from '@/features/economy/adRewardPlayer';
 import { useUser } from '@/features/user/UserProvider';
+import { usePaidAccess } from '@/features/user/paidAccess';
+import { getPaidProfile } from '@/features/user/guardianConsent';
 import { EpisodeUnlockDialog } from '@/components/EpisodeUnlockDialog';
 
 jest.mock('@/features/economy/episodePurchase', () => ({ purchaseEpisode: jest.fn() }));
@@ -18,6 +21,8 @@ jest.mock('@/features/economy/adRewards', () => ({
 jest.mock('@/features/economy/adRewardPlayer', () => ({ getAdRewardPlayer: jest.fn() }));
 jest.mock('@/common/http/errorMessages', () => ({ getErrorMessage: jest.fn(() => '요청에 실패했어요.') }));
 jest.mock('@/features/user/UserProvider', () => ({ useUser: jest.fn() }));
+jest.mock('@/features/user/paidAccess', () => ({ usePaidAccess: jest.fn() }));
+jest.mock('@/features/user/guardianConsent', () => ({ getPaidProfile: jest.fn(), requestGuardianConsent: jest.fn() }));
 
 type Episode = DramaContent['episodes'][number];
 type Session = ReturnType<typeof useUser>;
@@ -96,6 +101,10 @@ beforeEach(() => {
   animations.length = 0;
   session = makeSession();
   mockedUseUser.mockReturnValue(session);
+  jest.mocked(usePaidAccess).mockReturnValue({
+    status: 'allowed', guardianStatus: 'NONE', errorMessage: null, requesting: false,
+    retry: jest.fn(), requestConsent: jest.fn(), handleError: jest.fn(() => false),
+  });
   mockedPurchase.mockReset();
   mockedPurchase.mockResolvedValue({
     episodeUuid: episode.uuid,
@@ -166,6 +175,9 @@ test('purchase updates points once but waits for fade and iOS dismissal before o
     expect(screen.getByRole('button', { name: '여는 중…' })).toBeDisabled();
     expect(screen.getByText('열기 버튼을 누를 때만 포인트를 사용해요.')).toBeOnTheScreen();
 
+    fireEvent.press(screen.getByRole('button', { name: '닫기' }));
+    fireEvent(nativeModal, 'requestClose');
+    expect(getPointBalance).not.toHaveBeenCalled();
     fireEvent(nativeModal, 'dismiss');
     expect(dialog.onPurchased).not.toHaveBeenCalled();
     finishAnimation();
@@ -216,10 +228,13 @@ test('purchase error stays during dismissal and a later episode opens with fresh
 });
 
 test('guardian consent denial leaves the episode locked and explains why the purchase failed', async () => {
-  mockedGetErrorMessage.mockImplementation(jest.requireActual<typeof import('@/common/http/errorMessages')>('@/common/http/errorMessages').getErrorMessage);
+  useProfileAccess();
+  jest.mocked(getPaidProfile).mockResolvedValue({
+    uuid: 'user-1', onboardingRequired: false, guardianConsent: { underAge: false, status: 'NONE', required: false },
+  });
   mockedPurchase.mockRejectedValueOnce(new ApiError(403, 'GUARDIAN_CONSENT_REQUIRED'));
   const dialog = renderDialog();
-  await userEvent.setup().press(screen.getByRole('button', { name: '50P로 9화 열기' }));
+  await userEvent.setup().press(await screen.findByRole('button', { name: '50P로 9화 열기' }));
   expect(await screen.findByText('보호자 동의가 필요해요.')).toBeOnTheScreen();
   expect(mockedPurchase).toHaveBeenCalledWith(episode.uuid);
   expect(screen.getByText('120P')).toBeOnTheScreen();
@@ -236,6 +251,9 @@ test('Android completes charge after hidden commit and an interrupted fade does 
     fireEvent(nativeModal, 'show');
     finishAnimation();
     fireEvent.press(screen.getByRole('button', { name: '포인트 확인하기' }));
+    fireEvent.press(screen.getByRole('button', { name: '닫기' }));
+    fireEvent(nativeModal, 'requestClose');
+    expect(getPointBalance).not.toHaveBeenCalled();
     expect(dialog.onCharge).not.toHaveBeenCalled();
     finishAnimation();
     expect(dialog.onClose).toHaveBeenCalledTimes(1);
@@ -271,6 +289,96 @@ test('anonymous users are offered login and do not call the purchase API', () =>
   } finally {
     restorePlatform();
   }
+});
+
+function useProfileAccess() {
+  jest.mocked(usePaidAccess).mockImplementation(
+    jest.requireActual<typeof import('@/features/user/paidAccess')>('@/features/user/paidAccess').usePaidAccess,
+  );
+}
+
+test('session restoration does not start an eligibility check or offer a login action', () => {
+  useProfileAccess();
+  session = makeSession({ user: null, points: null, isRestoring: true });
+  mockedUseUser.mockReturnValue(session);
+  renderDialog();
+  expect(screen.getByRole('button', { name: '로그인 확인 중…' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '로그인하기' })).toBeNull();
+  expect(getPaidProfile).not.toHaveBeenCalled();
+  expect(getAdRewardOffers).not.toHaveBeenCalled();
+});
+
+test.each([120, 10])('pending consent hides the purchase and ad actions before a request (balance %i)', async (points) => {
+  useProfileAccess();
+  session = makeSession({ points });
+  mockedUseUser.mockReturnValue(session);
+  jest.mocked(getPaidProfile).mockResolvedValue({
+    uuid: 'user-1', onboardingRequired: false, guardianConsent: { underAge: true, status: 'PENDING', required: true },
+  });
+  const show = jest.fn();
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'sdk', show });
+  renderDialog();
+  expect(await screen.findByText('보호자 동의를 기다리고 있어요.')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '동의 상태 확인' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /50P로|광고 보고/ })).toBeNull();
+  expect(mockedPurchase).not.toHaveBeenCalled();
+  expect(getAdRewardOffers).not.toHaveBeenCalled();
+  expect(startAdRewardClaim).not.toHaveBeenCalled();
+  expect(show).not.toHaveBeenCalled();
+});
+
+test('an onboarding rejection from purchase offers onboarding after the modal dismisses', async () => {
+  useProfileAccess();
+  jest.mocked(getPaidProfile).mockResolvedValue({
+    uuid: 'user-1', onboardingRequired: false, guardianConsent: { underAge: false, status: 'NONE', required: false },
+  });
+  mockedPurchase.mockRejectedValueOnce(new ApiError(403, 'ONBOARDING_REQUIRED'));
+  const push = jest.spyOn(router, 'push').mockImplementation(() => undefined);
+  const dialog = renderDialog();
+  const nativeModal = modal();
+  await userEvent.setup().press(await screen.findByRole('button', { name: '50P로 9화 열기' }));
+  const proceed = await screen.findByRole('button', { name: '첫 이용 설정하기' });
+  expect(session.setPoints).not.toHaveBeenCalled();
+  expect(dialog.onPurchased).not.toHaveBeenCalled();
+  await userEvent.setup().press(proceed);
+  expect(push).not.toHaveBeenCalled();
+  finishAnimation();
+  if (Platform.OS !== 'android') fireEvent(nativeModal, 'dismiss');
+  expect(dialog.onClose).toHaveBeenCalledTimes(1);
+  expect(push).toHaveBeenCalledWith('/auth/onboarding');
+});
+
+test('an ad claim denied after the initial check switches the purchase dialog to the consent action', async () => {
+  useProfileAccess();
+  session = makeSession({ points: 10 });
+  mockedUseUser.mockReturnValue(session);
+  jest.mocked(getPaidProfile).mockResolvedValue({
+    uuid: 'user-1', onboardingRequired: false, guardianConsent: { underAge: false, status: 'NONE', required: false },
+  });
+  const show = jest.fn();
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'sdk', show });
+  jest.mocked(startAdRewardClaim).mockRejectedValueOnce(new ApiError(403, 'GUARDIAN_CONSENT_REQUIRED'));
+  renderDialog();
+  await userEvent.setup().press(await screen.findByRole('button', { name: '광고 보고 20P 받기' }));
+  expect(await screen.findByRole('button', { name: '보호자 동의 요청하기' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '광고 보고 20P 받기' })).toBeNull();
+  expect(show).not.toHaveBeenCalled();
+  expect(completeAdRewardClaim).not.toHaveBeenCalled();
+});
+
+test.each([
+  { ...episode, pricePoints: 0 },
+  { ...episode, isUnlocked: true },
+])('opens an available episode without a profile check or a purchase', async (available) => {
+  useProfileAccess();
+  const dialog = renderDialog({ episode: available });
+  const nativeModal = modal();
+  await userEvent.setup().press(screen.getByRole('button', { name: '9화 보기' }));
+  finishAnimation();
+  if (Platform.OS !== 'android') fireEvent(nativeModal, 'dismiss');
+  expect(getPaidProfile).not.toHaveBeenCalled();
+  expect(mockedPurchase).not.toHaveBeenCalled();
+  expect(dialog.onPurchased).toHaveBeenCalledWith(available);
 });
 
 test('session change ignores an old purchase and permits a purchase in the new session', async () => {

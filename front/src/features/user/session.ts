@@ -8,54 +8,64 @@ export type RefreshTokenStorage = {
   remove: () => Promise<void>;
 };
 
+export type CookieLogoutIntent = 'pending' | 'login-required' | null;
+
+function logoutIntent(value: string | null | undefined): CookieLogoutIntent {
+  return value === 'pending' || value === 'login-required' ? value : null;
+}
+
 /** Only a logout intent is persisted here. The refresh token remains in its HTTP-only cookie. */
 export function createCookieLogoutGuard(baseUrl: string) {
   const key = `peeka.logout:${baseUrl.replace(/\/+$/, '')}`;
-  let pendingInMemory = false;
+  let memoryIntent: CookieLogoutIntent = null;
   let automaticRestoreAllowed: boolean | undefined;
 
-  function hasCookieFlag(name: string) {
+  function cookieIntent(name: string): CookieLogoutIntent {
     try {
-      const flag = encodeURIComponent(name) + '=pending';
-      return document.cookie.split(';').some(part => part.trim() === flag);
-    } catch { return false; }
+      const prefix = encodeURIComponent(name) + '=';
+      const cookie = document.cookie.split(';').map(part => part.trim()).find(part => part.startsWith(prefix));
+      return logoutIntent(cookie?.slice(prefix.length));
+    } catch { return null; }
   }
 
-  function writeFlag(name: string, enabled: boolean) {
+  function writeIntent(name: string, intent: CookieLogoutIntent) {
+    let stored = false;
     try {
-      if (enabled) {
-        window.localStorage.setItem(name, 'pending');
-        if (window.localStorage.getItem(name) === 'pending') return true;
-      } else window.localStorage.removeItem(name);
+      if (intent) window.localStorage.setItem(name, intent);
+      else window.localStorage.removeItem(name);
+      stored = window.localStorage.getItem(name) === intent;
+      if (stored && cookieIntent(name) === null) return true;
     } catch { /* Quota exhaustion and browser privacy settings can reject writes. */ }
     try {
       const secure = window.location.protocol === 'https:' ? '; Secure' : '';
       // Outlive the 14-day refresh cookie, including a browser restart.
-      document.cookie = `${encodeURIComponent(name)}=${enabled ? 'pending' : ''}; Path=/; SameSite=Strict; Max-Age=${enabled ? 31536000 : 0}${secure}`;
-      return enabled && hasCookieFlag(name);
-    } catch { return false; }
+      document.cookie = `${encodeURIComponent(name)}=${intent ?? ''}; Path=/; SameSite=Strict; Max-Age=${intent ? 31536000 : 0}${secure}`;
+      return stored || cookieIntent(name) === intent;
+    } catch { return stored; }
   }
 
   return {
     key,
-    isPending() {
-      if (pendingInMemory || hasCookieFlag(key)) return true;
-      try { return window.localStorage.getItem(key) === 'pending'; }
-      catch { return false; }
+    read(): CookieLogoutIntent {
+      if (memoryIntent) return memoryIntent;
+      const fromCookie = cookieIntent(key);
+      let fromStorage: CookieLogoutIntent = null;
+      try { fromStorage = logoutIntent(window.localStorage.getItem(key)); } catch { /* Cookie fallback. */ }
+      if (fromCookie === 'login-required' || fromStorage === 'login-required') return 'login-required';
+      return fromStorage ?? fromCookie;
     },
     canRestore() {
       if (automaticRestoreAllowed === undefined) {
         // Read access can survive a write quota failure. Verify a marker can
         // actually be saved before using an existing HTTP-only session cookie.
         const probe = key + '.probe';
-        automaticRestoreAllowed = writeFlag(probe, true);
-        if (automaticRestoreAllowed) writeFlag(probe, false);
+        automaticRestoreAllowed = writeIntent(probe, 'pending');
+        if (automaticRestoreAllowed) writeIntent(probe, null);
       }
       return automaticRestoreAllowed;
     },
-    setPending(pending: boolean) {
-      const persisted = writeFlag(key, pending);
-      pendingInMemory = pending && !persisted;
+    set(intent: CookieLogoutIntent) {
+      memoryIntent = writeIntent(key, intent) ? null : intent;
     },
     async run<T>(operation: () => Promise<T>): Promise<T> {
       if (typeof navigator !== 'undefined' && navigator.locks) {
@@ -89,6 +99,7 @@ async function post(path: 'refresh' | 'logout', body: object, fetcher: typeof fe
         body: JSON.stringify(body),
         ...(transport === 'cookie' ? { credentials: 'include' as const } : {}),
       });
+      if (path === 'logout' && transport === 'cookie' && response.status === 401) return null;
       if (!response.ok) throw await readApiError(response);
       if (path === 'logout' || response.status === 204) return null;
       return await response.json() as LoginResponse;

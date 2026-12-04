@@ -18,7 +18,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Rewarded-ad flow: start a claim, show the ad, complete the claim and apply the new balance.
  * `active` loads the offers; `available` is false when this build cannot show ads (production web, no SDK).
  */
-export function useAdReward(active: boolean) {
+export function useAdReward(active: boolean, onAccessError?: (error: unknown) => boolean) {
   const { user, isRestoring, sessionVersion, isCurrentSession, setPoints } = useUser();
   const player = getAdRewardPlayer();
   const key = `${user?.uuid ?? ''}:${sessionVersion}`;
@@ -48,10 +48,12 @@ export function useAdReward(active: boolean) {
     setOffersState({ key, status: 'loading', offers: [] });
     getAdRewardOffers().then(
       (result) => { if (current) setOffersState({ key, status: 'loaded', offers: result.offers }); },
-      () => { if (current) setOffersState({ key, status: 'error', offers: [] }); },
+      (error) => {
+        if (current && !onAccessError?.(error)) setOffersState({ key, status: 'error', offers: [] });
+      },
     );
     return () => { current = false; };
-  }, [enabled, key]);
+  }, [enabled, key, onAccessError]);
 
   const cancel = useCallback(() => {
     const pending = verification.current;
@@ -97,7 +99,7 @@ export function useAdReward(active: boolean) {
         verification.current = null;
         const waitingForSsv = caught instanceof ApiError && caught.errorCode === 'AD_REWARD_NOT_VERIFIED';
         if (!waitingForSsv || attempt >= VERIFY_ATTEMPTS) {
-          setError(caught);
+          if (!onAccessError?.(caught)) setError(caught);
           setPhase('idle');
           activeAd.current = null;
           return;
@@ -106,7 +108,7 @@ export function useAdReward(active: boolean) {
         if (!isCurrentRun(id, version)) return;
       }
     }
-  }, [setPoints, isCurrentSession]);
+  }, [setPoints, isCurrentSession, onAccessError]);
 
   const watch = useCallback(async () => {
     if (!enabled || !player || !offer || offer.remainingToday <= 0 || activeAd.current) return;
@@ -137,10 +139,10 @@ export function useAdReward(active: boolean) {
     } catch (caught) {
       if (!isCurrentRun(id, version)) return;
       activeAd.current = null;
-      setError(caught);
+      if (!onAccessError?.(caught)) setError(caught);
       setPhase('idle');
     }
-  }, [enabled, player, offer, sessionVersion, complete]);
+  }, [enabled, player, offer, sessionVersion, complete, onAccessError]);
 
   // The simulated ad counts down and completes by itself; closing it early grants nothing.
   const simulating = phase === 'watching' && player?.kind === 'simulated';

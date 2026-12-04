@@ -21,6 +21,7 @@ const messages: Record<string, string> = {
   POINT_WALLET_NOT_FOUND: '포인트 지갑을 찾을 수 없습니다.',
   POINT_EPISODE_NOT_FOUND: '회차 정보를 찾을 수 없습니다.',
   GUARDIAN_CONSENT_REQUIRED: '보호자 동의가 필요해요.',
+  ONBOARDING_REQUIRED: '첫 이용 설정이 필요해요.',
   POINT_INVALID_INCREASE: '포인트 지급 값을 확인해 주세요.',
   POINT_BALANCE_OVERFLOW: '포인트 한도를 초과했습니다.',
   POINT_IDEMPOTENCY_CONFLICT: '요청이 이미 처리 중입니다. 잠시 후 다시 시도해 주세요.',

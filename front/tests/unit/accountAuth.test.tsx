@@ -113,6 +113,15 @@ describe('AccountScreen authentication entry', () => {
     expect(view.session.logout).toHaveBeenCalledTimes(1);
   });
 
+  test('서버가 로그아웃을 거부하면 계정 정보 없이 명시적 로그인을 제공한다', async () => {
+    const view = renderAccount(null);
+    view.setSession({ ...view.session, logoutRequiresLogin: true });
+    expect(screen.getByRole('alert')).toHaveTextContent(/이전 계정은 자동으로 열리지 않아요/);
+    expect(screen.queryByRole('button', { name: '로그아웃 다시 시도' })).toBeNull();
+    await userEvent.setup().press(screen.getByRole('button', { name: '다시 로그인' }));
+    expect(await screen.findByText('로그인 목적 화면')).toBeOnTheScreen();
+  });
+
   test('로그아웃 요청 실패를 안내하고 버튼을 다시 활성화한다', async () => {
     const { session } = renderAccount('MEMBER');
     jest.mocked(session.logout).mockRejectedValueOnce(new Error('Network error'));

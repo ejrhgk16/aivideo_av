@@ -53,7 +53,10 @@ export function UserProvider({ children }: { children: ReactNode }) {
     });
     if (Platform.OS !== 'web' || typeof window === 'undefined') return () => foreground.remove();
     const observeLogout = (event: StorageEvent) => {
-      if (event.key === sessionClient.cookieLogoutKey) sessionClient.observeCookieLogout(event.newValue === 'pending');
+      if (event.key === sessionClient.cookieLogoutKey) {
+        const intent = event.newValue;
+        sessionClient.observeCookieLogout(intent === 'pending' || intent === 'login-required' ? intent : null);
+      }
     };
     window.addEventListener('online', recover);
     window.addEventListener('storage', observeLogout);

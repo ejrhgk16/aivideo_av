@@ -11,6 +11,7 @@ import { ApiError } from '@/common/http/api';
 import { SocialLoginCancelledError } from '@/features/auth/socialLogin';
 import { beginSocialLogin } from '@/features/auth/socialLoginFlow';
 import { completeOnboarding } from '@/features/auth/onboarding';
+import { requestGuardianConsent } from '@/features/user/guardianConsent';
 import { getDramaList } from '@/features/drama/dramaContent';
 
 jest.mock('@/features/drama/dramaContent', () => ({
@@ -48,7 +49,13 @@ jest.mock('@/features/auth/socialLoginFlow', () => ({
 }));
 
 jest.mock('@/features/auth/onboarding', () => ({
-  completeOnboarding: jest.fn(async (birthDate: string) => ({ birthDate, onboardingCompletedAt: '2026-11-13T03:00:00.000Z' })),
+  completeOnboarding: jest.fn(async (birthDate: string) => ({
+    birthDate, onboardingCompletedAt: '2026-11-13T03:00:00.000Z',
+    guardianConsent: { underAge: birthDate > '2012-11-13', required: birthDate > '2012-11-13', status: 'NONE' },
+  })),
+}));
+jest.mock('@/features/user/guardianConsent', () => ({
+  requestGuardianConsent: jest.fn(async () => ({ underAge: true, required: true, status: 'PENDING' })),
 }));
 
 jest.mock('@/common/storage/refreshTokenStorage', () => ({
@@ -377,7 +384,7 @@ describe('첫 이용 설정', () => {
     expectNoAuthOrStorageSideEffects();
   });
 
-  test('만 14세 생일 전날은 보호자 안내를 보이고 대기·무료 시작은 로컬 동작이다', async () => {
+  test('미성년 회원은 보호자 동의를 요청한 뒤 서버가 확인한 대기 상태에서 무료 시청을 시작한다', async () => {
     const user = createUser();
     const view = renderAuth('/auth/onboarding');
     await agreeAll(user);
@@ -392,9 +399,14 @@ describe('첫 이용 설정', () => {
     expect(screen.getByRole('button', { name: '무료 시청으로 시작하기' })).toBeOnTheScreen();
     expectNoAuthOrStorageSideEffects();
 
+    jest.mocked(requestGuardianConsent).mockRejectedValueOnce(new ApiError(503, null));
     await user.press(screen.getByRole('button', { name: '보호자 동의 요청하기' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('서버에 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+    expect(screen.queryByText('보호자 동의를 기다리고 있어요')).not.toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: '보호자 동의 요청하기' }));
+    expect(requestGuardianConsent).toHaveBeenCalledTimes(2);
     expect(screen.getByText('보호자 동의를 기다리고 있어요')).toBeOnTheScreen();
-    expect(screen.getByText(/보호자 확인 방법은 법률 검토 후 정해요/)).toBeOnTheScreen();
+    expect(screen.getByText(/동의 요청을 접수했어요/)).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: '보호자 동의 요청하기' })).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: '이전' })).not.toBeOnTheScreen();
     expectNoAuthOrStorageSideEffects();

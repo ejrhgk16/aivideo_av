@@ -13,7 +13,7 @@ export function AccountScreen() {
   const styles = useStyles();
   const colors = useColors();
   const router = useRouter();
-  const { user, points, isRestoring, logoutPending, subtitlesEnabled, setSubtitlesEnabled, logout } = useUser();
+  const { user, points, isRestoring, logoutPending, logoutRequiresLogin, subtitlesEnabled, setSubtitlesEnabled, logout } = useUser();
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const handleLogout = async () => {
@@ -54,6 +54,12 @@ export function AccountScreen() {
     <AppText weight="bold" accessibilityRole="header" style={styles.screenTitle}>내 정보</AppText>
     <AppText accessibilityRole="alert" style={styles.muted}>로그아웃 확인을 기다리고 있어요. 연결되면 자동으로 다시 시도해요.</AppText>
     <Button label="로그아웃 다시 시도" variant="secondary" disabled={loggingOut} onPress={handleLogout} />
+  </Page>;
+
+  if (logoutRequiresLogin) return <Page header={<AppTopBar />} contentStyle={styles.page}>
+    <AppText weight="bold" accessibilityRole="header" style={styles.screenTitle}>내 정보</AppText>
+    <AppText accessibilityRole="alert" style={styles.muted}>서버에서 로그아웃을 확인하지 못했어요. 이전 계정은 자동으로 열리지 않아요.</AppText>
+    <Button label="다시 로그인" onPress={() => router.push('/auth/login')} />
   </Page>;
 
   return <Page header={<AppTopBar />} contentStyle={styles.page}>
