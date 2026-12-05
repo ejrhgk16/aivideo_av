@@ -5,10 +5,18 @@ import { useState, useTransition } from "react";
 import { Field } from "@/components/ui";
 import ui from "@/components/ui.module.css";
 import type { AdRewardOfferRow } from "@/lib/adRewards";
-import { AD_REWARD_LIMITS, type AdRewardOfferInput } from "@/lib/adRewardValidation";
+import {
+  AD_REWARD_LIMITS,
+  AD_UNIT_PLATFORMS,
+  adUnitWarning,
+  rewardPointsConfirmMessage,
+  type AdRewardOfferInput,
+} from "@/lib/adRewardValidation";
 import { saveAdRewardOffer, type SavedAdRewardOffer } from "./actions";
 
 const kstFormat = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" });
+
+const UNIT_HINT = "AdMob 콘솔의 보상형 광고 단위 ID(ca-app-pub-…/…). 비우면 그 플랫폼에는 이 상품이 나오지 않아요.";
 
 /** One offer's editable values. code is shown as the panel title and cannot change. */
 export function AdRewardOfferForm({ offer }: { offer: AdRewardOfferRow }) {
@@ -16,17 +24,18 @@ export function AdRewardOfferForm({ offer }: { offer: AdRewardOfferRow }) {
     rewardPoints: String(offer.rewardPoints),
     dailyLimit: String(offer.dailyLimit),
     isActive: offer.isActive,
+    adUnitIdAndroid: offer.adUnitIdAndroid ?? "",
+    adUnitIdIos: offer.adUnitIdIos ?? "",
   });
   const [result, setResult] = useState<SavedAdRewardOffer>({});
   const [pending, startTransition] = useTransition();
   const id = (field: string) => `${offer.uuid}-${field}`;
+  const warning = adUnitWarning(input.isActive, input);
+  const nextPoints = input.rewardPoints.trim();
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (
-      input.rewardPoints.trim() !== String(offer.rewardPoints) &&
-      !window.confirm(`AdMob 광고 단위의 보상 수량도 ${input.rewardPoints.trim()}(으)로 바꿨나요? 다르면 포인트가 지급되지 않아요.`)
-    ) {
+    if (nextPoints !== String(offer.rewardPoints) && !window.confirm(rewardPointsConfirmMessage(nextPoints))) {
       return;
     }
     setResult({});
@@ -60,6 +69,36 @@ export function AdRewardOfferForm({ offer }: { offer: AdRewardOfferRow }) {
           </Field>
         ))}
       </div>
+      <div className={ui.row}>
+        {(Object.keys(AD_UNIT_PLATFORMS) as (keyof typeof AD_UNIT_PLATFORMS)[]).map((field) => (
+          <Field
+            key={field}
+            label={AD_UNIT_PLATFORMS[field].label}
+            htmlFor={id(field)}
+            error={result.errors?.[field]}
+            hint={UNIT_HINT}
+          >
+            <input
+              id={id(field)}
+              className={ui.input}
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="ca-app-pub-0000000000000000/0000000000"
+              maxLength={100}
+              value={input[field]}
+              aria-invalid={result.errors?.[field] ? true : undefined}
+              onChange={(event) => setInput({ ...input, [field]: event.target.value })}
+            />
+          </Field>
+        ))}
+      </div>
+      {warning ? (
+        <p role="alert" className={ui.warning}>
+          {warning}
+        </p>
+      ) : null}
       <label className={ui.row}>
         <input
           type="checkbox"

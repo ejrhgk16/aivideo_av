@@ -13,9 +13,10 @@ export default async function AdRewardsPage() {
       <div className={ui.notice} role="note">
         <span className={ui.badge}>AdMob 확인</span>
         <p className={ui.noticeCopy}>
-          보상 포인트를 바꾸면 AdMob 콘솔에서 앱이 쓰는 보상형 광고 단위의 보상 수량도 같은 숫자로 바꿔야 해요. 다르면
-          광고를 끝까지 봐도 포인트가 지급되지 않아요. 앱은 플랫폼마다 광고 단위 하나만 쓰므로, 그 광고 단위의 보상
-          수량과 다른 보상은 꺼 두세요. 저장하면 앱에 바로 반영돼요.
+          상품마다 AdMob 보상형 광고 단위를 Android·iOS에 따로 넣어요. AdMob은 광고 단위에 설정한 보상 금액을
+          보내고, 서버는 그 금액이 보상 포인트와 같을 때만 지급해요. 그래서 보상 포인트를 바꾸면 AdMob 콘솔에서
+          그 광고 단위의 보상 금액도 같은 숫자로 바꿔야 하고, 다르면 광고를 끝까지 봐도 포인트가 지급되지 않아요.
+          광고 단위가 하나도 없는 상품은 앱에 노출되지 않아요. 저장하면 앱에 바로 반영돼요.
         </p>
       </div>
       {offers.length ? (
