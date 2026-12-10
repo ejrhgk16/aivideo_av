@@ -191,7 +191,7 @@ function OnboardingForm(): React.JSX.Element {
       <View style={styles.card}>
         <AppText weight="semibold" style={styles.listTitle}>지금 할 수 있어요</AppText>
         {nowAvailable.map((item) => <View key={item} style={styles.listRow}>
-          <Icon name="check" size={16} color={colors.accent} /><AppText style={styles.listText}>{item}</AppText>
+          <Icon name="check" size={16} color={colors.text} /><AppText style={styles.listText}>{item}</AppText>
         </View>)}
         <View style={styles.divider} />
         <AppText weight="semibold" style={styles.listTitle}>보호자 동의 후 열려요</AppText>
@@ -231,7 +231,7 @@ const useStyles = createThemedStyles((colors) => ({
   stepText: { color: colors.muted, fontSize: 15 },
   progress: { flexDirection: 'row', gap: 6, marginTop: -14 },
   segment: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.elevated },
-  segmentDone: { backgroundColor: colors.accent },
+  segmentDone: { backgroundColor: colors.text },
   heading: { gap: 10 },
   title: { fontSize: 27, lineHeight: 36, letterSpacing: -0.7 },
   description: { color: colors.muted, fontSize: 17, lineHeight: 26 },
@@ -240,7 +240,7 @@ const useStyles = createThemedStyles((colors) => ({
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginVertical: 6 },
   checkRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12 },
   box: { width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
-  boxChecked: { backgroundColor: colors.accent, borderColor: colors.accent },
+  boxChecked: { backgroundColor: colors.text, borderColor: colors.text },
   checkLabel: { flexShrink: 1, fontSize: 17, lineHeight: 25 },
   consentRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   consentLabel: { flex: 1 },
@@ -255,7 +255,7 @@ const useStyles = createThemedStyles((colors) => ({
   unit: { color: colors.muted, fontSize: 17 },
   hint: { color: colors.muted, fontSize: 15, lineHeight: 22 },
   error: { color: colors.danger, fontSize: 15, lineHeight: 22 },
-  doneIcon: { alignSelf: 'center', width: 64, height: 64, borderRadius: 32, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', marginVertical: 12 },
+  doneIcon: { alignSelf: 'center', width: 64, height: 64, borderRadius: 32, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center', marginVertical: 12 },
   listTitle: { fontSize: 16, marginTop: 8, marginBottom: 2 },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 },
   listText: { fontSize: 17 },

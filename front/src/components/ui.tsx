@@ -106,7 +106,7 @@ export function LoadingState({ compact = false }: { compact?: boolean }) {
     <View style={compact ? styles.loadingCompact : styles.loading}>
       <ActivityIndicator accessible accessibilityRole="progressbar"
         accessibilityLabel="로딩 중" accessibilityState={{ busy: true }}
-        size={compact ? 'small' : 'large'} color={colors.accent} />
+        size={compact ? 'small' : 'large'} color={colors.text} />
     </View>
   );
 }

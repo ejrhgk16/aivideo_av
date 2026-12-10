@@ -1,4 +1,4 @@
-import { FlatList, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { act, fireEvent, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { renderRouter, testRouter } from 'expo-router/testing-library';
@@ -85,6 +85,10 @@ test('an episode bought from 빼꼼 plays without the lock dialog when the same 
   }, { initialUrl: '/' });
 
   await showControls();
+  // 빼꼼 재생에도 속도·더보기 버튼이 없고, 닫기는 44pt 이상이다.
+  expect(screen.queryByRole('button', { name: '재생 속도' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '더보기 설정' })).toBeNull();
+  expect(StyleSheet.flatten(screen.getByRole('button', { name: '닫기' }).props.style)).toMatchObject({ width: 44, height: 44 });
   await userEvent.setup().press(await screen.findByRole('button', { name: '1화 보기' }));
   expect(screen.getByText('잠긴 회차')).toBeOnTheScreen();
   purchased = true;

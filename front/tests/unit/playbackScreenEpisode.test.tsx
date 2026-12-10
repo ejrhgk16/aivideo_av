@@ -571,7 +571,10 @@ test('playback has no speed, subtitle or settings buttons and keeps its controls
   expect(close.width).toBeGreaterThanOrEqual(44);
   expect(close.height).toBeGreaterThanOrEqual(44);
   expect(size(screen.getByRole('button', { name: '다음 화' }).props.style).minHeight).toBeGreaterThanOrEqual(44);
-  expect(size(screen.UNSAFE_getByType(Slider).props.style).height).toBeGreaterThanOrEqual(44);
+  const slider = screen.UNSAFE_getByType(Slider);
+  expect(size(slider.props.style).height).toBeGreaterThanOrEqual(44);
+  // 검정 재생 화면 위 진행 막대와 손잡이는 흰색이다(보라 아님).
+  expect(slider.props).toMatchObject({ minimumTrackTintColor: '#FFFFFF', thumbTintColor: '#FFFFFF' });
   const text = StyleSheet.flatten(caption.props.style) as TextStyle;
   expect(text.lineHeight! / text.fontSize!).toBeGreaterThanOrEqual(1.35);
 });

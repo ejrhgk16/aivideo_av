@@ -281,8 +281,8 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
       </View>
       <View style={styles.sideActions}>
         <Pressable disabled={isRestoring || saving} onPress={() => void toggleSaved()} accessibilityRole="button" accessibilityLabel="저장" accessibilityState={{ disabled: isRestoring || saving, busy: saving, selected: isSaved }} style={styles.sideAction}>
-          <Icon name="bookmark" color={isSaved ? colors.lavender : colors.onMedia} />
-          <AppText style={[styles.actionLabel, isSaved && styles.savedLabel]}>저장</AppText>
+          <Icon name="bookmark" color={colors.onMedia} />
+          <AppText weight={isSaved ? 'bold' : 'regular'} style={styles.actionLabel}>저장</AppText>
         </Pressable>
         {savedError ? <AppText accessibilityRole="alert" style={styles.actionLabel}>{getErrorMessage(savedError)}</AppText> : null}
         <Pressable onPress={openEpisodes} accessibilityRole="button" accessibilityLabel="전체 회차" style={styles.sideAction}>
@@ -317,9 +317,9 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
           maximumValue={Math.max(duration, 1)}
           value={position}
           disabled={duration <= 0}
-          minimumTrackTintColor={colors.lavender}
+          minimumTrackTintColor={colors.onMedia}
           maximumTrackTintColor={colors.mediaTrack}
-          thumbTintColor={colors.lavender}
+          thumbTintColor={colors.onMedia}
           onSlidingStart={() => { seeking.current = true; previousPlaybackTime.current = null; clearHideTimer(); }}
           onValueChange={setPosition}
           onSlidingComplete={(value) => {
@@ -354,15 +354,14 @@ const useStyles = createThemedStyles((colors) => ({
   sideActions: { position: 'absolute', right: 15, bottom: 205, alignItems: 'center', gap: 19 },
   sideAction: { minWidth: 50, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 4 },
   actionLabel: { color: colors.onMedia, fontSize: 10, lineHeight: 14 },
-  savedLabel: { color: colors.lavender },
   playPause: { alignSelf: 'center', width: 68, height: 68, borderRadius: 34, backgroundColor: colors.mediaScrim, alignItems: 'center', justifyContent: 'center' },
   bottomControls: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 20, paddingTop: 25, backgroundColor: colors.mediaScrim },
   studio: { color: colors.onMediaMuted, fontSize: 12, lineHeight: 18 },
-  bottomTitleButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  bottomTitleButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7 },
   bottomTitle: { flex: 1, color: colors.onMedia, fontSize: 21, lineHeight: 28 },
   episodeInfo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.xs },
   meta: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  previewChip: { paddingHorizontal: spacing.xs, borderRadius: radius.xs, overflow: 'hidden', backgroundColor: colors.lavender, color: colors.onLavender, ...textSizes.badge11 },
+  previewChip: { paddingHorizontal: spacing.xs, borderRadius: radius.xs, overflow: 'hidden', backgroundColor: colors.mediaLineStrong, color: colors.onMedia, ...textSizes.badge11 },
   episodeText: { flexShrink: 1, color: colors.onMedia, ...textSizes.caption12 },
   time: { color: colors.onMedia, fontSize: 12, fontVariant: ['tabular-nums'] },
   watchButton: { marginTop: spacing.xs },

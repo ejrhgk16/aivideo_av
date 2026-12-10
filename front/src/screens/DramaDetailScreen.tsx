@@ -159,7 +159,7 @@ export function DramaDetailScreen({ id }: { id: string }) {
                 {isWatching ? <AppText weight="semibold" style={styles.episodeState}>보는 중</AppText>
                   : episode.pricePoints === 0 ? <AppText weight="semibold" style={styles.episodeState}>무료</AppText>
                   : episode.isUnlocked ? <AppText weight="semibold" style={styles.episodeState}>열림</AppText>
-                  : <View style={styles.lockedState}><Icon name="lock" size={11} color={colors.accent} /><AppText weight="semibold" style={styles.episodeState}>{episode.pricePoints}P</AppText></View>}
+                  : <View style={styles.lockedState}><Icon name="lock" size={11} color={colors.text} /><AppText weight="semibold" style={styles.episodeState}>{episode.pricePoints}P</AppText></View>}
               </Pressable>;
             })}
             {Array.from({ length: GRID_COLUMNS - row.length }, (_, index) => <View key={`empty-${index}`} style={styles.emptyCell} />)}
@@ -205,7 +205,7 @@ const useStyles = createThemedStyles((colors) => ({
   meta: { fontSize: 12, lineHeight: 18, color: colors.muted },
   tabs: { flexDirection: 'row', gap: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
   tab: { minHeight: 46, justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  activeTab: { borderBottomColor: colors.accent },
+  activeTab: { borderBottomColor: colors.text },
   tabLabel: { ...textSizes.label14, color: colors.muted },
   activeTabLabel: { color: colors.text },
   section: { gap: 14, paddingTop: 3 },
@@ -223,10 +223,10 @@ const useStyles = createThemedStyles((colors) => ({
   emptyCell: { flex: 1 },
   episode: { flex: 1, minHeight: 62, gap: spacing.xxs, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.md, borderCurve: 'continuous' },
   availableEpisode: { backgroundColor: colors.surface },
-  watchingEpisode: { backgroundColor: colors.elevated, borderColor: colors.accent },
+  watchingEpisode: { backgroundColor: colors.elevated, borderColor: colors.text },
   episodeNumber: { ...textSizes.label14, color: colors.muted, fontVariant: ['tabular-nums'] },
   availableEpisodeNumber: { color: colors.text },
-  watchingEpisodeText: { color: colors.accent },
-  episodeState: { ...textSizes.caption12, color: colors.accent },
+  watchingEpisodeText: { color: colors.text },
+  episodeState: { ...textSizes.caption12, color: colors.text },
   lockedState: { flexDirection: 'row', alignItems: 'center', gap: 2 },
 }));

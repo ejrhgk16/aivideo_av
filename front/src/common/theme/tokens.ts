@@ -7,7 +7,7 @@ const light = {
   elevated: '#F4F4F5', // 눌린 칸·보조 버튼·그림 자리
   text: '#111111',
   muted: '#6B7280',
-  // 보라는 고른 장르 칩 하나·고른 아래 탭·주 버튼에만 쓴다.
+  // 보라는 고른 장르 칩 하나·고른 아래 탭·주 버튼에만 쓴다. 그 밖의 고른 상태는 글자색(굵게·밑줄)이다.
   accent: '#6A3FD0',
   onAccent: '#FFFFFF',
   border: '#E5E7EB', // 구분선
@@ -16,8 +16,7 @@ const light = {
   warn: '#FADADF', // 주의 띠 바탕
   rank: '#111111', // 순위 숫자
   strip: '#F4F4F5', // 병아리 띠
-  lavender: '#D0B3FB', // 마스코트 그림 바탕
-  onLavender: '#2B1D47',
+  lavender: '#D0B3FB', // 로고 마스코트 그림 바탕에만
   coin: '#FFC93C', // 포인트 P 동전 아이콘에만
   onCoin: '#3D2400',
   // 영상 위·영상 주변. 재생 화면 바탕은 두 모드 모두 검정.
@@ -51,7 +50,6 @@ const dark: Palette = {
   rank: '#F5F5F7',
   strip: '#1C1C1E',
   lavender: '#D0B3FB',
-  onLavender: '#2B1D47',
   coin: '#FFC93C',
   onCoin: '#3D2400',
   night: '#000000',

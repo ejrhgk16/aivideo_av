@@ -372,7 +372,7 @@ const useStyles = createThemedStyles((colors) => ({
   modalDescription: { color: colors.muted, ...textSizes.label14, textAlign: 'center' },
   modalCountdown: { color: colors.text, ...textSizes.label14 },
   adTrack: { alignSelf: 'stretch', height: 3, borderRadius: radius.pill, backgroundColor: colors.border, overflow: 'hidden' },
-  adFill: { height: 3, backgroundColor: colors.accent },
+  adFill: { height: 3, backgroundColor: colors.text },
   modalCancel: { alignSelf: 'stretch' },
   modalFineprint: { color: colors.muted, ...textSizes.caption12, textAlign: 'center' },
 }));

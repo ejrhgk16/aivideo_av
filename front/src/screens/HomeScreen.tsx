@@ -260,7 +260,7 @@ export function HomeScreen() {
       <View style={styles.heroActions}>
         <Button size="compact" style={styles.heroButton} label={heroLabel} disabled={isRestoring || heroLoading} icon={<Icon name="play" size={16} color={colors.onAccent} />} onPress={startHero} />
         <Pressable accessibilityRole="button" accessibilityLabel="저장" accessibilityState={{ selected: heroSaved, disabled: !heroPreview || isRestoring || saving, busy: saving }} disabled={!heroPreview || isRestoring || saving} onPress={() => void toggleHeroSaved()} style={[styles.saveButton, heroSaved && styles.saveButtonActive, !heroPreview && styles.disabled]}>
-          <Icon name="bookmark" size={22} color={heroSaved ? colors.lavender : colors.onMedia} />
+          <Icon name="bookmark" size={22} color={colors.onMedia} />
         </Pressable>
       </View>
       {featuredDramas.length > 1 ? <View style={styles.heroPagination}>
@@ -402,7 +402,7 @@ const useStyles = createThemedStyles((colors) => ({
   heroTitle: { ...textSizes.heading24, color: colors.onMedia }, heroDescription: { ...textSizes.label14, color: colors.onMediaMuted },
   heroActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs }, heroButton: { alignSelf: 'flex-start' },
   saveButton: { width: 40, height: 40, borderRadius: radius.md, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.mediaLineStrong, backgroundColor: colors.mediaFill, alignItems: 'center', justifyContent: 'center' },
-  saveButtonActive: { borderColor: colors.lavender }, disabled: { opacity: 0.45 },
+  saveButtonActive: { borderColor: colors.onMedia }, disabled: { opacity: 0.45 },
   heroPagination: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   heroPageButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   heroPageLine: { width: 20, height: 3, borderRadius: radius.pill, backgroundColor: colors.mediaTrack }, activePageLine: { width: 28, backgroundColor: colors.onMedia },
