@@ -18,7 +18,7 @@ describe('LoadingState', () => {
       accessibilityLabel: '로딩 중',
       accessibilityState: { busy: true },
       size: 'large',
-      color: colors.accent,
+      color: colors.text,
     });
   });
 
@@ -35,7 +35,7 @@ describe('LoadingState', () => {
       accessibilityLabel: '로딩 중',
       accessibilityState: { busy: true },
       size: 'small',
-      color: colors.accent,
+      color: colors.text,
     });
   });
 });

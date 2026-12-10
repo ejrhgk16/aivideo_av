@@ -49,7 +49,7 @@ function ThemedRoot() {
   });
   return <SafeAreaProvider><StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
     <UserProvider>
-      {!fontsLoaded && !fontError ? <View style={styles.loading}><ActivityIndicator color={colors.accent} /></View>
+      {!fontsLoaded && !fontError ? <View style={styles.loading}><ActivityIndicator color={colors.text} /></View>
         : <AppNavigation />}
     </UserProvider>
   </SafeAreaProvider>;

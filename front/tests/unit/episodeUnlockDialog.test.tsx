@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
-import { Animated, Modal, Platform } from 'react-native';
+import { Animated, Modal, Platform, StyleSheet } from 'react-native';
+import { palettes, typography } from '@/common/theme/tokens';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { ApiError } from '@/common/http/api';
@@ -173,7 +174,7 @@ test('purchase updates points once but waits for fade and iOS dismissal before o
     expect(session.setPoints).toHaveBeenCalledWith(70);
     expect(dialog.onPurchased).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '여는 중…' })).toBeDisabled();
-    expect(screen.getByText('열기 버튼을 누를 때만 포인트를 사용해요.')).toBeOnTheScreen();
+    expect(screen.getByText('열 때 50P 사용')).toBeOnTheScreen();
 
     fireEvent.press(screen.getByRole('button', { name: '닫기' }));
     fireEvent(nativeModal, 'requestClose');
@@ -479,7 +480,11 @@ test('short points without an ad player show the egg, the missing amount and sen
   mockedUseUser.mockReturnValue(session);
   renderDialog();
   expect(mascot()).toContain('locked.png');
-  expect(screen.getByText('포인트가 20P 모자라요.')).toBeOnTheScreen();
+  const shortage = screen.getByText('포인트가 20P 모자라요.');
+  // 모자란 금액은 빨강이 아닌 기본 글자색 굵은 글씨다.
+  expect(StyleSheet.flatten(shortage.props.style)).toMatchObject({ color: palettes.light.text, fontFamily: typography.bold });
+  // 광고 보상 행이 없으면 안내 칸에는 서버 값이 있는 회차 가격만 적는다.
+  expect(screen.getByText('열 때 50P 사용')).toBeOnTheScreen();
   expect(screen.queryByText('사용 후 잔액')).not.toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '포인트 확인하기' })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /충전/ })).not.toBeOnTheScreen();
@@ -498,7 +503,8 @@ test('short points make "watch an ad" the primary action with the reward from th
   mockedUseUser.mockReturnValue(session);
   const dialog = renderDialog();
   await act(async () => { await Promise.resolve(); });
-  expect(screen.getByText('포인트가 20P 모자라요. 광고를 보면 20P를 받을 수 있어요.')).toBeOnTheScreen();
+  expect(screen.getByText('포인트가 20P 모자라요.')).toBeOnTheScreen();
+  expect(screen.getByText('광고 1번에 20P · 열 때 50P 사용 · 오늘 3번 남음')).toBeOnTheScreen();
   fireEvent.press(screen.getByRole('button', { name: '광고 보고 20P 받기' }));
   await act(async () => { await Promise.resolve(); });
   expect(startAdRewardClaim).toHaveBeenCalledWith('offer-1');
@@ -538,7 +544,7 @@ test('closing the simulated ad early grants nothing and a used-up daily limit fa
   jest.mocked(getAdRewardOffers).mockResolvedValue({ offers: [{ uuid: 'offer-1', rewardPoints: 20, dailyLimit: 5, remainingToday: 0 }] });
   renderDialog();
   await act(async () => { await Promise.resolve(); });
-  expect(screen.getByText('오늘 받을 수 있는 광고 보상을 모두 받았어요.')).toBeOnTheScreen();
+  expect(screen.getByText('광고 1번에 20P · 열 때 50P 사용 · 오늘 0번 남음')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '포인트 확인하기' })).toBeOnTheScreen();
 });
 

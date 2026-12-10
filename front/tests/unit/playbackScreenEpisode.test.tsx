@@ -3,7 +3,7 @@ import Slider from '@react-native-community/slider';
 import { act, fireEvent, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { renderRouter, testRouter } from 'expo-router/testing-library';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { Animated, Modal, Platform, Text } from 'react-native';
+import { Animated, Modal, Platform, StyleSheet, Text, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { ApiError } from '@/common/http/api';
 import { getDramaContent } from '@/features/drama/dramaContent';
 import { getEpisodePlayback } from '@/features/playback/episodePlayback';
@@ -141,16 +141,6 @@ function setSession(next: Session) {
     currentSession = next;
     refreshRoute?.();
   });
-}
-
-function makeSessionWithPreference(overrides: Partial<Session> = {}): Session {
-  let current = makeSession(overrides);
-  const setPreferredSubtitleLanguage = jest.fn((languageCode: string) => {
-    current = { ...current, preferredSubtitleLanguage: languageCode };
-    setSession(current);
-  });
-  current = { ...current, setPreferredSubtitleLanguage };
-  return current;
 }
 
 function resolvePlayback(view: ReturnType<typeof renderEpisode>, result: EpisodePlayback = playback) {
@@ -562,29 +552,46 @@ test('anonymous, buffered, blurred, and expired-session playback never creates p
   expect(saveWatchProgress).toHaveBeenCalledTimes(1);
 });
 
-test('remembers a language choice, updates captions on seek, and keeps the line while paused', async () => {
-  const session = makeSessionWithPreference();
+test('playback has no speed, subtitle or settings buttons and keeps its controls at least 44pt', async () => {
+  mockSubtitleFiles({ [koreanSubtitle.url]: 'WEBVTT\n\n00:00.000 --> 00:04.000\n첫째 줄\n둘째 줄' });
+  const view = renderEpisode();
+  await resolvePlayback(view, { ...playback, subtitles: [koreanSubtitle] });
+  await waitFor(() => expect(getDramaContent).toHaveBeenCalled());
+  emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
+  const caption = await screen.findByText('첫째 줄\n둘째 줄');
+
+  expect(screen.queryByRole('button', { name: '재생 속도' })).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '더보기 설정' })).not.toBeOnTheScreen();
+  expect(screen.queryByText('1x')).not.toBeOnTheScreen();
+  expect(screen.queryByText('재생 설정')).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /자막/ })).not.toBeOnTheScreen();
+
+  const size = (style: unknown) => StyleSheet.flatten(style as StyleProp<ViewStyle>);
+  const close = size(screen.getByRole('button', { name: '닫기' }).props.style);
+  expect(close.width).toBeGreaterThanOrEqual(44);
+  expect(close.height).toBeGreaterThanOrEqual(44);
+  expect(size(screen.getByRole('button', { name: '다음 화' }).props.style).minHeight).toBeGreaterThanOrEqual(44);
+  const slider = screen.UNSAFE_getByType(Slider);
+  expect(size(slider.props.style).height).toBeGreaterThanOrEqual(44);
+  // 검정 재생 화면 위 진행 막대와 손잡이는 흰색이다(보라 아님).
+  expect(slider.props).toMatchObject({ minimumTrackTintColor: '#FFFFFF', thumbTintColor: '#FFFFFF' });
+  const text = StyleSheet.flatten(caption.props.style) as TextStyle;
+  expect(text.lineHeight! / text.fontSize!).toBeGreaterThanOrEqual(1.35);
+});
+
+test('shows captions in the preferred language, updates them on seek, and keeps the line while paused', async () => {
   const fetchMock = mockSubtitleFiles({
     [englishSubtitle.url]: '1\n00:00:00,000 --> 00:00:02,000\nHello\n\n2\n00:00:02,000 --> 00:00:04,000\nWorld',
     [koreanSubtitle.url]: 'WEBVTT\n\n00:00.000 --> 00:04.000\n안녕하세요',
   });
-  const view = renderEpisode(session);
-  await resolvePlayback(view, { ...playback, subtitles: [englishSubtitle, koreanSubtitle] });
+  const view = renderEpisode(makeSession({ preferredSubtitleLanguage: 'en' }));
+  await resolvePlayback(view, { ...playback, subtitles: [koreanSubtitle, englishSubtitle] });
   const player = mockVideoPlayers[mockVideoPlayers.length - 1];
   expect(player.timeUpdateEventInterval).toBe(0.1);
   emit(player, 'timeUpdate', { currentTime: 1.5 });
-  expect(await screen.findByText('안녕하세요')).toBeOnTheScreen();
-  expect(fetchMock).toHaveBeenCalledWith(koreanSubtitle.url, { signal: expect.any(AbortSignal) });
-
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: '한국어', selected: true })).toBeOnTheScreen();
-  expect(screen.getByRole('switch', { name: '자막 표시' })).toBeChecked();
-  await userEvent.setup().press(screen.getByRole('button', { name: 'English' }));
-  expect(session.setPreferredSubtitleLanguage).toHaveBeenCalledWith('en');
   expect(await screen.findByText('Hello')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'English', selected: true })).toBeOnTheScreen();
+  expect(fetchMock).toHaveBeenCalledWith(englishSubtitle.url, { signal: expect.any(AbortSignal) });
 
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 메뉴 닫기' }));
   await userEvent.setup().press(screen.getByRole('button', { name: '일시정지' }));
   expect(screen.getByText('Hello')).toBeOnTheScreen();
   const slider = screen.UNSAFE_getByType(Slider);
@@ -607,41 +614,26 @@ test('uses the preferred language again when a later episode provides it', async
   await resolvePlayback(view, { ...playback, subtitles: [koreanSubtitle] });
   emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
   expect(await screen.findByText('한국어 대사')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: '한국어', selected: true })).toBeOnTheScreen();
-  expect(setPreferredSubtitleLanguage).not.toHaveBeenCalled();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 메뉴 닫기' }));
 
   testRouter.push('/episode/episode-2?dramaId=drama-1');
   await waitFor(() => expect(getEpisodePlayback).toHaveBeenCalledTimes(2));
   await resolvePlayback(view, { ...playback, videoUuid: 'video-2', subtitles: [koreanSubtitle, englishSubtitle] });
   emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
   expect(await screen.findByText('Hello again')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: 'English', selected: true })).toBeOnTheScreen();
   expect(setPreferredSubtitleLanguage).not.toHaveBeenCalled();
 });
 
-test('keeps subtitles off when a language is selected and falls back to English when Korean is absent', async () => {
-  const session = makeSessionWithPreference({ subtitlesEnabled: false });
+test('keeps subtitles off when they are turned off in the account settings', async () => {
   mockSubtitleFiles({
     [englishSubtitle.url]: '1\n00:00:00,000 --> 00:00:04,000\nHello only',
     [koreanSubtitle.url]: 'WEBVTT\n\n00:00.000 --> 00:00:04.000\n한국어 자막',
   });
-  const view = renderEpisode(session);
+  const view = renderEpisode(makeSession({ subtitlesEnabled: false }));
   await resolvePlayback(view, { ...playback, subtitles: [englishSubtitle, koreanSubtitle] });
   emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
+  await act(async () => undefined);
   expect(screen.queryByText('Hello only')).not.toBeOnTheScreen();
   expect(screen.queryByText('한국어 자막')).not.toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: '한국어', selected: true })).toBeOnTheScreen();
-  const subtitleSwitch = screen.getByRole('switch', { name: '자막 표시' });
-  expect(subtitleSwitch).toBeEnabled();
-  expect(subtitleSwitch).not.toBeChecked();
-  await userEvent.setup().press(screen.getByRole('button', { name: 'English' }));
-  expect(session.setPreferredSubtitleLanguage).toHaveBeenCalledWith('en');
-  expect(screen.getByRole('switch', { name: '자막 표시' })).not.toBeChecked();
-  expect(screen.queryByText('Hello only')).not.toBeOnTheScreen();
 });
 
 test('falls back to English when it is the only language returned', async () => {
@@ -650,8 +642,6 @@ test('falls back to English when it is the only language returned', async () => 
   await resolvePlayback(view, { ...playback, subtitles: [englishSubtitle] });
   emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
   expect(await screen.findByText('Hello only')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: 'English', selected: true })).toBeOnTheScreen();
 });
 
 test('chooses the first language by code order when preferred, Korean, and English are unavailable', async () => {
@@ -665,39 +655,6 @@ test('chooses the first language by code order when preferred, Korean, and Engli
   await resolvePlayback(view, { ...playback, subtitles: [japanese, french] });
   emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
   expect(await screen.findByText('Bonjour')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: 'fr', selected: true })).toBeOnTheScreen();
-});
-
-test('keeps the newly selected language after a delayed old response and allows retry after a load error', async () => {
-  let resolveOldKorean!: (response: Response) => void;
-  let koreanRequests = 0;
-  const request = jest.fn((input: RequestInfo | URL) => {
-    if (String(input) === koreanSubtitle.url && koreanRequests++ === 0) {
-      return new Promise<Response>((resolve) => { resolveOldKorean = resolve; });
-    }
-    if (String(input) === koreanSubtitle.url) return Promise.resolve({ ok: false, text: async () => '' } as Response);
-    return Promise.resolve({ ok: true, text: async () => '1\n00:00:00,000 --> 00:00:04,000\nCurrent English' } as Response);
-  }) as jest.MockedFunction<typeof fetch>;
-  globalThis.fetch = request;
-  const session = makeSessionWithPreference();
-  const view = renderEpisode(session);
-  await resolvePlayback(view, { ...playback, subtitles: [englishSubtitle, koreanSubtitle] });
-  emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  await userEvent.setup().press(screen.getByRole('button', { name: 'English' }));
-  expect(await screen.findByText('Current English')).toBeOnTheScreen();
-  await act(async () => {
-    resolveOldKorean({ ok: true, text: async () => 'WEBVTT\n\n00:00.000 --> 00:04.000\n늦은 한국어' } as Response);
-  });
-  expect(screen.getByText('Current English')).toBeOnTheScreen();
-
-  await userEvent.setup().press(screen.getByRole('button', { name: '한국어' }));
-  expect(await screen.findByText('자막을 불러오지 못했어요')).toBeOnTheScreen();
-  expect(screen.getByRole('switch', { name: '자막 표시' })).toHaveProp('disabled', true);
-  await userEvent.setup().press(screen.getByRole('button', { name: 'English' }));
-  expect(await screen.findByText('Current English')).toBeOnTheScreen();
-  expect(screen.getByRole('switch', { name: '자막 표시' })).toBeEnabled();
 });
 
 test('hides the current caption on video error and replaces it after a session change', async () => {

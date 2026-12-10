@@ -9,11 +9,16 @@ import { useUser } from '@/features/user/UserProvider';
 
 type AccountDialog = 'settings' | 'help' | 'about' | null;
 
+const subtitleLanguages = [{ code: 'ko', label: '한국어' }, { code: 'en', label: 'English' }] as const;
+
 export function AccountScreen() {
   const styles = useStyles();
   const colors = useColors();
   const router = useRouter();
-  const { user, points, isRestoring, logoutPending, logoutRequiresLogin, subtitlesEnabled, setSubtitlesEnabled, logout } = useUser();
+  const {
+    user, points, isRestoring, logoutPending, logoutRequiresLogin, subtitlesEnabled, setSubtitlesEnabled,
+    preferredSubtitleLanguage, setPreferredSubtitleLanguage, logout,
+  } = useUser();
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const handleLogout = async () => {
@@ -34,7 +39,7 @@ export function AccountScreen() {
     setDialogVisible(true);
   };
   const closeDialog = () => setDialogVisible(false);
-  const accountTypeLabel = user === null ? '체험 계정' : {
+  const accountTypeLabel = user === null ? '비회원' : {
     GUEST: '게스트',
     MEMBER: '회원',
     OPERATOR: '운영자',
@@ -65,7 +70,7 @@ export function AccountScreen() {
   return <Page header={<AppTopBar />} contentStyle={styles.page}>
     <AppText weight="bold" accessibilityRole="header" style={styles.screenTitle}>내 정보</AppText>
     <View style={styles.profile}>
-      <View style={styles.avatar}><Icon name="user" size={27} color={colors.accent} /></View>
+      <View style={styles.avatar}><Icon name="user" size={27} color={colors.text} /></View>
       <View style={styles.copy}>
         <AppText weight="bold" style={styles.title}>{user?.displayName || '드라마를 좋아하는 당신'}</AppText>
         <AppText style={styles.muted}>{user === null ? '게스트로 둘러보고 있어요' : accountTypeLabel}</AppText>
@@ -116,11 +121,24 @@ export function AccountScreen() {
                 onValueChange={setSubtitlesEnabled}
               />
             </View>
+            {/* 회차에 고른 언어가 없으면 재생 화면이 한국어 → English → 다른 언어 순으로 고른다. */}
+            <View style={styles.settingItem}>
+              <AppText style={styles.menuLabel}>자막 언어</AppText>
+              <View style={styles.languages}>
+                {subtitleLanguages.map(({ code, label }) => {
+                  const selected = preferredSubtitleLanguage === code;
+                  return <Pressable key={code} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }}
+                    onPress={() => setPreferredSubtitleLanguage(code)} style={[styles.language, selected && styles.selectedLanguage]}>
+                    <AppText weight={selected ? 'bold' : 'regular'} style={selected ? styles.selectedLanguageText : styles.languageText}>{label}</AppText>
+                  </Pressable>;
+                })}
+              </View>
+            </View>
             <SettingItem label="다음 회차 자동 재생" />
             <SettingItem label="화질" />
             <AppText style={styles.muted}>일부 설정 기능은 준비 중이에요.</AppText>
-          </View> : dialog === 'help' ? <AppText style={styles.dialogCopy}>포인트 잔액과 이용 내역을 확인할 수 있어요. 광고와 충전은 실제 결제 없이 체험할 수 있어요. 체험 포인트는 포인트 화면을 나가면 초기화돼요.</AppText>
-            : <AppText style={styles.dialogCopy}>peeka{ '\n' }드라마를 위한 체험 화면</AppText>}
+          </View> : dialog === 'help' ? <AppText style={styles.dialogCopy}>포인트 잔액과 이용 내역을 확인할 수 있어요. 광고를 보면 포인트를 받을 수 있고, 포인트로 회차를 열 수 있어요. 한 번 연 회차는 다시 볼 때 무료예요.</AppText>
+            : <AppText style={styles.dialogCopy}>peeka{ '\n' }짧은 드라마를 엿보고 이어 보는 서비스</AppText>}
           <Button label="닫기" variant="secondary" onPress={closeDialog} />
         </View>
       </View>}
@@ -162,7 +180,7 @@ const useStyles = createThemedStyles((colors) => ({
   pointsLabel: { color: colors.text, ...textSizes.label14 },
   pointsAmountRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.xs },
   pointsAmount: { color: colors.text, fontSize: 32, lineHeight: 38, fontVariant: ['tabular-nums'] },
-  pointsUnit: { color: colors.accent, ...textSizes.heading24 },
+  pointsUnit: { color: colors.text, ...textSizes.heading24 },
   pointsHint: { color: colors.muted, ...textSizes.caption12 },
   chargeLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, paddingLeft: spacing.xxs },
   chargeLabel: { color: colors.text, ...textSizes.label14 },
@@ -177,4 +195,9 @@ const useStyles = createThemedStyles((colors) => ({
   settingList: { gap: spacing.sm },
   settingItem: { flexDirection: 'row', alignItems: 'center', minHeight: 40 },
   settingDisabled: { color: colors.muted, ...textSizes.caption12 },
+  languages: { flexDirection: 'row', gap: spacing.xs },
+  language: { minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border },
+  selectedLanguage: { borderColor: colors.text },
+  languageText: { color: colors.muted, ...textSizes.label14 },
+  selectedLanguageText: { color: colors.text, ...textSizes.label14 },
 }));

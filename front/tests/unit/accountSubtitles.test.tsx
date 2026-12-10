@@ -54,3 +54,19 @@ test('account switch shares subtitle state and language preference survives rout
   await userEvent.setup().press(screen.getByRole('button', { name: '재생 설정' }));
   expect(screen.getByRole('switch', { name: '자막 표시' })).not.toBeChecked();
 });
+
+test('subtitle language is chosen in account playback settings and saved to the shared preference', async () => {
+  renderRouter({
+    _layout: TestLayout,
+    account: AccountRoute,
+    points: PreferenceRoute,
+  }, { initialUrl: '/account' });
+
+  await userEvent.setup().press(await screen.findByRole('button', { name: '재생 설정' }));
+  expect(screen.getByRole('button', { name: '한국어', selected: true })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'English', selected: false })).toBeOnTheScreen();
+  await userEvent.setup().press(screen.getByRole('button', { name: 'English' }));
+  expect(screen.getByText('subtitle-state:true:en')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'English', selected: true })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '한국어', selected: false })).toBeOnTheScreen();
+});

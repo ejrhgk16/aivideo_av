@@ -285,6 +285,8 @@ test('preview shows one 1화 미리보기 chip and a primary that follows the ho
     previewReads[0].resolve(previewPlayback);
   });
   expect(await screen.findByText('1화 미리보기')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '재생 속도' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '더보기 설정' })).toBeNull();
   expect(screen.getByText('드라마')).toBeOnTheScreen();
   expect(screen.queryByText(/본편|저장됨/)).toBeNull();
   await userEvent.setup().press(screen.getByRole('button', { name: '1화 이어보기' }));

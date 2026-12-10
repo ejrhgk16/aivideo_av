@@ -129,6 +129,10 @@ test('history shows transaction labels, signed amounts, after-balances, episode 
   expect(screen.getByText('-30P')).toBeOnTheScreen();
   expect(screen.getByText('-5P')).toBeOnTheScreen();
   expect(screen.getByText('+30P')).toBeOnTheScreen();
+  // 늘어난 금액과 줄어든 금액 모두 기본 글자색이다(초록·빨강 없음).
+  for (const amount of ['+1,000P', '-30P']) {
+    expect(StyleSheet.flatten(screen.getByText(amount).props.style).color).toBe(palettes.light.text);
+  }
   expect(screen.getByText('거래 후 잔액 980P')).toBeOnTheScreen();
   expect(screen.getByText('달빛 아래 · 2화')).toBeOnTheScreen();
   expect(screen.getAllByText('2026.11.04 03:04')).toHaveLength(4);
@@ -246,13 +250,24 @@ test('screen title is "포인트" and the charge and history views use underline
   expect(screen.queryByText('이야기를 계속하는 방법')).toBeNull();
   const selected = StyleSheet.flatten(screen.getByRole('tab', { name: '충전하기' }).props.style);
   const other = StyleSheet.flatten(screen.getByRole('tab', { name: '이용 내역' }).props.style);
-  expect(selected).toMatchObject({ borderBottomWidth: 2, borderBottomColor: palettes.light.accent });
+  expect(selected).toMatchObject({ borderBottomWidth: 2, borderBottomColor: palettes.light.text });
   expect(selected.backgroundColor).toBeUndefined();
   expect(other.borderBottomColor).toBe('transparent');
   view.unmount();
 });
 
-test('charge tab shows the ad reward from the API, hides paid charging as coming soon and refreshes the balance', async () => {
+test.each(['charge', 'history'])('today\'s ad points sit at the top of the %s tab with one segment per daily limit from the API', async (tab) => {
+  installRequests();
+  jest.mocked(getAdRewardOffers).mockResolvedValue({ offers: [{ uuid: 'offer-1', rewardPoints: 20, dailyLimit: 6, remainingToday: 4 }] });
+  const view = renderPoints(makeSession(makeUser('user-a'), 1200, 1), tab);
+  const progress = await screen.findByRole('progressbar', { name: '오늘 받을 수 있는 포인트 80P' });
+  expect(progress).toHaveAccessibilityValue({ min: 0, max: 6, now: 2 });
+  expect(within(progress).getAllByTestId('today-segment-filled')).toHaveLength(2);
+  expect(within(progress).getAllByTestId('today-segment')).toHaveLength(4);
+  view.unmount();
+});
+
+test('charge tab shows the ad reward from the API, hides the paid charging card and refreshes the balance', async () => {
   const requests = installRequests();
   const session = makeSession(makeUser('user-a'), 1200, 1);
   const view = renderPoints(session, 'charge');
@@ -261,8 +276,9 @@ test('charge tab shows the ad reward from the API, hides paid charging as coming
   expect(screen.getByText('1,200P')).toBeOnTheScreen();
   expect(getPointBalance).toHaveBeenCalledTimes(1);
   expect(session.setPoints).toHaveBeenCalledWith(1234);
-  expect(screen.getByLabelText('포인트 충전 준비 중')).toBeOnTheScreen();
-  expect(screen.getByText('준비 중')).toBeOnTheScreen();
+  expect(screen.queryByLabelText('포인트 충전 준비 중')).toBeNull();
+  expect(screen.queryByText('준비 중')).toBeNull();
+  expect(screen.queryByText('결제 충전은 준비 중이에요.')).toBeNull();
   expect(screen.queryByText(/₩/)).toBeNull();
   expect(screen.queryByRole('button', { name: /충전/ })).toBeNull();
   expect(screen.queryByText(/10P/)).toBeNull();
@@ -318,7 +334,7 @@ test('production web without an ad player hides the reward, and anonymous users 
   await act(async () => { await Promise.resolve(); });
   expect(screen.queryByRole('button', { name: /광고/ })).toBeNull();
   expect(getAdRewardOffers).not.toHaveBeenCalled();
-  expect(screen.getByText('준비 중')).toBeOnTheScreen();
+  expect(screen.queryByRole('progressbar', { name: /오늘 받을 수 있는 포인트/ })).toBeNull();
   view.unmount();
 
   jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'simulated', seconds: 5 });
