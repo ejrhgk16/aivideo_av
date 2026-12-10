@@ -26,16 +26,16 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
 /** primary는 보라 주 버튼이다. 화면마다 가장 중요한 행동 하나에만 쓴다. */
 export function Button({ label, onPress, variant = 'primary', size = 'default', disabled, icon, style }: {
   label: string; onPress: (event: GestureResponderEvent) => void; variant?: 'primary' | 'secondary' | 'ghost';
-  size?: 'default' | 'large'; disabled?: boolean; icon?: ReactNode; style?: StyleProp<ViewStyle>;
+  size?: 'default' | 'large' | 'compact'; disabled?: boolean; icon?: ReactNode; style?: StyleProp<ViewStyle>;
 }) {
   const styles = useStyles();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.button, styles[variant], size === 'large' && styles.large, disabled && styles.disabled, pressed && styles.pressed, style]}>
+      disabled={disabled} onPress={onPress} hitSlop={size === 'compact' ? { top: 2, bottom: 2 } : undefined}
+      style={({ pressed }) => [styles.button, styles[variant], size === 'large' && styles.large, size === 'compact' && styles.compact, disabled && styles.disabled, pressed && styles.pressed, style]}>
       {icon}
       <AppText weight={variant === 'primary' ? 'bold' : 'semibold'}
-        style={[variant === 'primary' ? styles.primaryLabel : styles.secondaryLabel, size === 'large' && styles.largeLabel]}>{label}</AppText>
+        style={[variant === 'primary' ? styles.primaryLabel : styles.secondaryLabel, size === 'large' && styles.largeLabel, size === 'compact' && styles.compactLabel]}>{label}</AppText>
     </Pressable>
   );
 }
@@ -122,6 +122,9 @@ const useStyles = createThemedStyles((colors) => ({
   // 인증 화면처럼 나이 든 사용자도 쓰는 곳의 큰 버튼(높이 56·글자 18).
   large: { minHeight: 56 },
   largeLabel: textSizes.body18,
+  // 홈 대표 작품처럼 화면 위에 얹는 작은 버튼(높이 40·글자 14). 위아래 hitSlop으로 누르는 영역 44.
+  compact: { minHeight: 40, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
+  compactLabel: textSizes.label14,
   primaryLabel: { color: colors.onAccent, ...textSizes.body16 },
   secondaryLabel: { color: colors.text, ...textSizes.label14 },
   disabled: { opacity: 0.45 }, pressed: { opacity: 0.72 },
