@@ -49,7 +49,7 @@ function ApiRankRows({ dramas: apiDramas, onPress }: { dramas: HomeCollectionDra
       <View style={styles.rowCopy}>
         <AppText weight="semibold" numberOfLines={1} style={styles.rowTitle}>{drama.title}</AppText>
         <AppText style={styles.rowMeta}>{genreLabel(drama)} · {drama.publishedEpisodeCount}화</AppText>
-        <AppText weight="semibold" style={styles.free}>{drama.freeEpisodeCount}화까지 무료</AppText>
+        {drama.freeEpisodeCount > 0 ? <AppText weight="semibold" style={styles.free}>무료 {drama.freeEpisodeCount}화</AppText> : null}
       </View>
       <Icon name="chevron-right" size={18} color={colors.muted} />
     </Pressable>
@@ -258,7 +258,7 @@ export function HomeScreen() {
       </Pressable>
       {width >= 701 && hero.shortDescription ? <AppText style={styles.heroDescription}>{hero.shortDescription}</AppText> : null}
       <View style={styles.heroActions}>
-        <Button style={styles.heroButton} label={heroLabel} disabled={isRestoring || heroLoading} icon={<Icon name="play" size={18} color={colors.onYolk} />} onPress={startHero} />
+        <Button style={styles.heroButton} label={heroLabel} disabled={isRestoring || heroLoading} icon={<Icon name="play" size={18} color={colors.onAccent} />} onPress={startHero} />
         <Pressable accessibilityRole="button" accessibilityLabel="저장" accessibilityState={{ selected: heroSaved, disabled: !heroPreview || isRestoring || saving, busy: saving }} disabled={!heroPreview || isRestoring || saving} onPress={() => void toggleHeroSaved()} style={[styles.saveButton, heroSaved && styles.saveButtonActive, !heroPreview && styles.disabled]}>
           <Icon name="bookmark" size={22} color={heroSaved ? colors.lavender : colors.onMedia} />
         </Pressable>
@@ -390,8 +390,8 @@ export function HomeScreen() {
 const useStyles = createThemedStyles((colors) => ({
   page: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: spacing.xl, gap: 0 }, flex: { flex: 1 },
   tabs: { flexDirection: 'row', gap: spacing.xs, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
-  tab: { minHeight: 40, paddingHorizontal: spacing.md, justifyContent: 'center', borderRadius: radius.pill, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.surface },
-  selectedTab: { backgroundColor: colors.text, borderColor: colors.text }, tabText: { ...textSizes.label14, color: colors.text }, selectedText: { color: colors.surface },
+  tab: { minHeight: 40, paddingHorizontal: spacing.md, justifyContent: 'center', borderRadius: radius.pill, borderCurve: 'continuous', backgroundColor: colors.surface },
+  selectedTab: { backgroundColor: colors.accent }, tabText: { ...textSizes.label14, color: colors.text }, selectedText: { color: colors.onAccent },
   hero: { justifyContent: 'flex-end', overflow: 'hidden', backgroundColor: colors.night },
   heroBlank: { backgroundColor: colors.background }, heroEmpty: { paddingHorizontal: spacing.md },
   imagePlaceholder: { backgroundColor: colors.elevated },
@@ -420,7 +420,7 @@ const useStyles = createThemedStyles((colors) => ({
   listRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', paddingVertical: spacing.xs },
   rowPoster: { width: 56, height: 84, borderRadius: radius.sm, borderCurve: 'continuous' },
   rowCopy: { flex: 1, minWidth: 0, gap: spacing.xxs }, rowTitle: { ...textSizes.body16 }, rowMeta: { ...textSizes.caption12, color: colors.muted },
-  free: { ...textSizes.caption12, color: colors.accent },
+  free: { ...textSizes.caption12, color: colors.text },
   peekStrip: { marginHorizontal: spacing.md, marginTop: spacing.lg, paddingLeft: spacing.md, paddingRight: spacing.xs, minHeight: 96, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: colors.strip, overflow: 'hidden' },
   peekTitle: { ...textSizes.body16, color: colors.text }, peekCopy: { ...textSizes.label14, color: colors.text },
   campaignBanner: { marginHorizontal: spacing.md, marginTop: spacing.lg, borderRadius: radius.md, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: colors.night },

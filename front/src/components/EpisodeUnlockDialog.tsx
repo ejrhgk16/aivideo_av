@@ -24,7 +24,8 @@ type PopupDisplay = {
   amount: string;
   amountAfter: string | null;
   canOpen: boolean;
-  warning: string | null;
+  shortage: string | null;
+  guide: string | null;
   notice: string | null;
   error: string | null;
   buttonLabel: string;
@@ -84,10 +85,15 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
     amount: points === null ? '—' : formatPoints(points),
     amountAfter: canPurchase && !alreadyAvailable && !accessBlocked ? formatPoints(points - price) : null,
     canOpen: alreadyAvailable || (canPurchase && !accessBlocked),
-    warning: !alreadyAvailable && !accessBlocked && user !== null && points !== null && !canPurchase
-      ? `포인트가 ${formatPoints(price - points)} 모자라요.${ad.canWatch ? ` 광고를 보면 ${adReward}를 받을 수 있어요.` : ''}` : null,
-    notice: alreadyAvailable || accessBlocked ? null : user === null ? '로그인 후 회차를 열 수 있어요.' : canPurchase ? '열기 버튼을 누를 때만 포인트를 사용해요.'
-      : ad.offer && !ad.canWatch ? '오늘 받을 수 있는 광고 보상을 모두 받았어요.' : null,
+    shortage: !alreadyAvailable && !accessBlocked && user !== null && points !== null && !canPurchase
+      ? `포인트가 ${formatPoints(price - points)} 모자라요.` : null,
+    // 안내는 한 칸에 모은다. 광고 보상 값은 서버가 준 보상 행에 있을 때만 적는다.
+    guide: alreadyAvailable || accessBlocked || user === null || points === null ? null : [
+      ad.offer ? `광고 1번에 ${adReward}` : null,
+      `열 때 ${formatPoints(price)} 사용`,
+      ad.offer ? `오늘 ${ad.offer.remainingToday}번 남음` : null,
+    ].filter(Boolean).join(' · '),
+    notice: alreadyAvailable || accessBlocked || user !== null ? null : '로그인 후 회차를 열 수 있어요.',
     error: accessBlocked ? null : purchaseError ?? (ad.error ? getErrorMessage(ad.error) : null),
     buttonLabel: alreadyAvailable ? `${episodeNumber}화 보기` : isRestoring ? '로그인 확인 중…' : purchasing ? '여는 중…' : user === null ? '로그인하기'
       : canPurchase ? `${formatPoints(price)}로 ${episodeNumber}화 열기`
@@ -293,10 +299,8 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
               <AppText weight="bold" style={styles.summaryValue}>{display.amountAfter}</AppText>
             </View> : null}
           </View>
-          {display.warning ? <View style={styles.warning} accessibilityLiveRegion="polite">
-            <Icon name="alert-circle" size={18} color={colors.danger} />
-            <AppText weight="medium" style={styles.warningText}>{display.warning}</AppText>
-          </View> : null}
+          {display.shortage ? <AppText weight="bold" accessibilityLiveRegion="polite" style={styles.shortage}>{display.shortage}</AppText> : null}
+          {display.guide ? <View style={styles.guide}><AppText style={styles.guideText}>{display.guide}</AppText></View> : null}
           {display.error ? <AppText accessibilityRole="alert" style={styles.error}>{display.error}</AppText> : null}
           {accessBlocked ? <PaidAccessNotice access={access}
             onOnboarding={() => beginClose({ kind: 'onboarding', version: sessionVersion })} /> :
@@ -314,18 +318,19 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
 
 const useStyles = createThemedStyles((colors) => ({
   backdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.md, backgroundColor: colors.backdrop },
-  dialog: { width: '100%', maxWidth: 420, alignItems: 'center', gap: spacing.md, padding: spacing.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, borderCurve: 'continuous' },
+  dialog: { width: '100%', maxWidth: 420, alignItems: 'center', gap: spacing.md, padding: spacing.lg, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, borderCurve: 'continuous' },
   close: { position: 'absolute', top: spacing.xs, right: spacing.xs, width: 44, height: 44, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
   heading: { alignItems: 'center', gap: spacing.xxs },
   title: { color: colors.text, textAlign: 'center', ...textSizes.heading24 },
   subtitle: { color: colors.muted, textAlign: 'center', ...textSizes.label14 },
-  summary: { width: '100%', gap: spacing.sm, padding: spacing.md, backgroundColor: colors.background, borderRadius: radius.md },
+  summary: { width: '100%', gap: spacing.sm, padding: spacing.md, backgroundColor: colors.surface, borderRadius: radius.md },
   summaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   summaryTotal: { paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
   summaryLabel: { color: colors.muted, ...textSizes.label14 },
   summaryValue: { color: colors.text, ...textSizes.label14 },
-  warning: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, padding: spacing.sm, backgroundColor: colors.warn, borderRadius: radius.md },
-  warningText: { flex: 1, color: colors.text, ...textSizes.label14 },
+  shortage: { color: colors.text, textAlign: 'center', ...textSizes.label14 },
+  guide: { width: '100%', padding: spacing.sm, backgroundColor: colors.surface, borderRadius: radius.md },
+  guideText: { color: colors.text, textAlign: 'center', ...textSizes.label14 },
   error: { color: colors.danger, textAlign: 'center', ...textSizes.caption12 },
   primary: { alignSelf: 'stretch' },
   fineprint: { alignItems: 'center', gap: spacing.xxs },

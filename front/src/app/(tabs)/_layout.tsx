@@ -13,7 +13,7 @@ const tabs = [
 
 export default function TabLayout() {
   const colors = useColors();
-  return <NativeTabs backgroundColor={colors.surface} tintColor={colors.accent}
+  return <NativeTabs backgroundColor={colors.background} tintColor={colors.accent}
     iconColor={{ default: colors.muted, selected: colors.accent }}
     labelStyle={{ default: { fontFamily: typography.medium, fontSize: 11, color: colors.muted }, selected: { color: colors.accent } }}
     disableTransparentOnScrollEdge labelVisibilityMode="labeled">

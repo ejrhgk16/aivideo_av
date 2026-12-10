@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Modal, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
+import { AccessibilityInfo, AppState, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import Slider from '@react-native-community/slider';
@@ -90,12 +90,11 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
   const router = useRouter();
   const {
     isRestoring, sessionVersion, isCurrentSession, user, sessionExpired, points,
-    subtitlesEnabled, setSubtitlesEnabled, preferredSubtitleLanguage, setPreferredSubtitleLanguage,
+    subtitlesEnabled, preferredSubtitleLanguage,
   } = useUser();
   const [isSaved, setIsSaved] = useState(playback.isSaved);
   const [saving, setSaving] = useState(false);
   const [drama, setDrama] = useState<DramaContent | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [lockedEpisode, setLockedEpisode] = useState<DramaContent['episodes'][number] | null>(null);
   const player = useVideoPlayer(playback.url, (videoPlayer) => {
     videoPlayer.currentTime = 0;
@@ -116,8 +115,6 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
   const savedWriteRevision = useRef(0);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState(player.playbackRate);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seeking = useRef(false);
   const focused = useRef(true);
@@ -178,7 +175,6 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
     if (controlsVisible) {
       clearHideTimer();
       setControlsVisible(false);
-      setSpeedMenuOpen(false);
     } else {
       showControls();
     }
@@ -245,14 +241,12 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
       if (playingNow) setEnded(false);
     });
     const end = player.addListener('playToEnd', () => setEnded(true));
-    const rate = player.addListener('playbackRateChange', ({ playbackRate: rateNow }) => setPlaybackRate(rateNow));
     return () => {
       previousPlaybackTime.current = null;
       time.remove();
       source.remove();
       playing.remove();
       end.remove();
-      rate.remove();
     };
   }, [player]);
   useEffect(() => {
@@ -413,22 +407,7 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
           <View style={styles.heading}>
             <AppText style={styles.episodeTitle}>{playback.episodeNumber}화</AppText>
           </View>
-          <Pressable onPress={() => setSpeedMenuOpen((open) => !open)} accessibilityRole="button" accessibilityLabel="재생 속도" style={styles.speedButton}>
-            <AppText weight="semibold" style={styles.speedText}>{playbackRate}x</AppText>
-          </Pressable>
-          <Pressable onPress={() => { setSpeedMenuOpen(false); setSettingsOpen(true); }} accessibilityRole="button" accessibilityLabel="더보기 설정" style={styles.moreButton}>
-            <Icon name="more-horizontal" color={colors.onMedia} size={24} />
-          </Pressable>
         </View>
-        {speedMenuOpen && <View style={[styles.speedMenu, { top: insets.top + 60 }]}>
-          {[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} onPress={() => {
-            player.playbackRate = rate;
-            setSpeedMenuOpen(false);
-            showControls();
-          }} style={styles.speedOption} accessibilityRole="button" accessibilityLabel={`${rate}배속`}>
-            <AppText style={[styles.speedOptionText, playbackRate === rate && styles.activeSpeed]}>{rate}x</AppText>
-          </Pressable>)}
-        </View>}
         <View style={[styles.sideActions, ended && styles.sideActionsAboveEndCard]}>
           <Pressable disabled={isRestoring || saving} onPress={() => void toggleSaved()} accessibilityRole="button" accessibilityLabel="저장" accessibilityState={{ disabled: isRestoring || saving, busy: saving, selected: isSaved }} style={styles.sideAction}>
             <Icon name="bookmark" color={isSaved ? colors.lavender : colors.onMedia} />
@@ -530,53 +509,6 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
         </View>
       </>}
     </>}
-    <Modal visible={settingsOpen} transparent animationType="fade" onRequestClose={() => setSettingsOpen(false)} statusBarTranslucent>
-      <View style={styles.settingsBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => setSettingsOpen(false)} accessibilityRole="button" accessibilityLabel="더보기 메뉴 닫기" />
-        <View style={styles.settingsDialog} accessibilityRole="alert" accessibilityLabel="재생 설정">
-          <View style={styles.settingsHeader}>
-            <AppText weight="bold" style={styles.settingsTitle}>재생 설정</AppText>
-            <Pressable onPress={() => setSettingsOpen(false)} accessibilityRole="button" accessibilityLabel="닫기" style={styles.settingsClose}><Icon name="x" color={colors.muted} /></Pressable>
-          </View>
-          <View style={styles.settingsRow}>
-            <View style={styles.settingsCopy}>
-              <AppText weight="semibold">자막 표시</AppText>
-              <AppText style={styles.settingsNote}>
-                {subtitleState.status === 'loading' ? '자막을 불러오는 중이에요'
-                  : subtitleState.status === 'unavailable' ? '제공되는 자막이 없어요'
-                    : subtitleState.status === 'error' ? '자막을 불러오지 못했어요' : '언어를 선택해 주세요.'}
-              </AppText>
-            </View>
-            <Switch
-              accessibilityRole="switch"
-              accessibilityLabel="자막 표시"
-              disabled={subtitleState.status !== 'ready'}
-              value={subtitlesEnabled}
-              onValueChange={setSubtitlesEnabled}
-            />
-          </View>
-          {subtitleTracks.length > 0 ? <View style={styles.subtitleLanguages}>
-            {subtitleTracks.map((track) => {
-              const selected = track.languageCode === selectedSubtitle?.languageCode;
-              const label = track.languageCode === 'ko' ? '한국어' : track.languageCode === 'en' ? 'English' : track.languageCode;
-              return <Pressable
-                key={track.languageCode}
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                accessibilityState={{ selected }}
-                onPress={() => setPreferredSubtitleLanguage(track.languageCode)}
-                style={[styles.subtitleLanguage, selected && styles.selectedSubtitleLanguage]}
-              ><AppText style={styles.subtitleLanguageText}>{label}</AppText></Pressable>;
-            })}
-          </View> : null}
-          <View style={[styles.settingsRow, styles.lastSettingsRow]}>
-            <View style={styles.settingsCopy}><AppText weight="semibold">신고</AppText><AppText style={styles.settingsNote}>신고 기능을 준비하고 있어요.</AppText></View>
-            <AppText style={styles.settingsDisabled}>준비 중</AppText>
-          </View>
-          <Button label="닫기" variant="secondary" onPress={() => setSettingsOpen(false)} style={styles.settingsDismiss} />
-        </View>
-      </View>
-    </Modal>
     <EpisodeUnlockDialog
       episode={lockedEpisode}
       dramaTitle={drama?.title ?? '작품'}
@@ -606,16 +538,9 @@ const useStyles = createThemedStyles((colors) => ({
   video: { width: '100%', height: '100%' },
   error: { flex: 1, justifyContent: 'center', padding: 22 },
   topControls: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 18, backgroundColor: colors.mediaScrim },
-  iconButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   heading: { flex: 1, gap: 1 },
   episodeTitle: { color: colors.onMediaMuted, fontSize: 11 },
-  speedButton: { minWidth: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  speedText: { color: colors.onMedia, fontSize: 13 },
-  moreButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  speedMenu: { position: 'absolute', right: 17, zIndex: 5, backgroundColor: colors.night, borderRadius: 12, padding: 5 },
-  speedOption: { minWidth: 68, minHeight: 38, alignItems: 'center', justifyContent: 'center' },
-  speedOptionText: { color: colors.onMedia, fontSize: 13 },
-  activeSpeed: { color: colors.lavender },
   sideActions: { position: 'absolute', right: 15, bottom: 190, alignItems: 'center', gap: 19 },
   sideAction: { minWidth: 50, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 4 },
   sideActionsAboveEndCard: { bottom: 320 },
@@ -630,10 +555,10 @@ const useStyles = createThemedStyles((colors) => ({
   episodeText: { color: colors.onMedia, fontSize: 12 },
   time: { color: colors.onMedia, fontSize: 12, fontVariant: ['tabular-nums'] },
   episodeNavigation: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
-  episodeButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.sm, backgroundColor: colors.mediaFill, borderWidth: 1, borderColor: colors.mediaLine, borderRadius: radius.pill },
+  episodeButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.sm, backgroundColor: colors.mediaFill, borderWidth: 1, borderColor: colors.mediaLine, borderRadius: radius.pill },
   disabledEpisodeButton: { opacity: 0.38 },
   episodeButtonText: { color: colors.onMediaMuted, fontSize: 12 },
-  slider: { width: '100%', height: 34, marginTop: 2 },
+  slider: { width: '100%', height: 44 },
   endCard: { marginBottom: spacing.xs },
   endCaption: { color: colors.onMediaMuted, ...textSizes.caption12 },
   endTitle: { marginTop: spacing.xxs, color: colors.onMedia, ...textSizes.body18 },
@@ -643,21 +568,6 @@ const useStyles = createThemedStyles((colors) => ({
   endPrimary: { marginTop: spacing.md },
   endAction: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, marginTop: spacing.md, borderWidth: 1, borderColor: colors.mediaLine, borderRadius: radius.pill, backgroundColor: colors.mediaFill },
   endActionText: { color: colors.onMedia, ...textSizes.label14 },
-  settingsBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 22, backgroundColor: colors.backdrop },
-  settingsDialog: { width: '100%', maxWidth: 420, padding: 22, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 20, borderCurve: 'continuous' },
-  settingsHeader: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  settingsTitle: { fontSize: 20, lineHeight: 28 },
-  settingsClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  settingsRow: { minHeight: 70, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  subtitleLanguages: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  subtitleLanguage: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: colors.border },
-  selectedSubtitleLanguage: { borderColor: colors.accent, backgroundColor: colors.elevated },
-  subtitleLanguageText: { fontSize: 12 },
   subtitleOverlay: { position: 'absolute', left: 20, right: 20, alignItems: 'center', justifyContent: 'center' },
   subtitleText: { maxWidth: '100%', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.mediaBack, color: colors.onMedia, fontSize: 17, lineHeight: 24, textAlign: 'center' },
-  lastSettingsRow: { borderBottomWidth: 0 },
-  settingsCopy: { flex: 1, gap: 3 },
-  settingsNote: { color: colors.muted, fontSize: 11, lineHeight: 16 },
-  settingsDisabled: { color: colors.muted, fontSize: 11 },
-  settingsDismiss: { marginTop: 10 },
 }));

@@ -21,15 +21,28 @@ beforeEach(() => {
 });
 
 describe('화면 모드 훅', () => {
-  test('기기 모드가 다크면 먹색 팔레트, 그 밖(라이트·정하지 않음)은 크림 팔레트를 쓴다', () => {
+  test('기기 모드가 다크면 다크 팔레트, 그 밖(라이트·정하지 않음)은 라이트 팔레트를 쓴다', () => {
     scheme.mockReturnValue('dark');
     expect(renderHook(() => useColors()).result.current).toBe(palettes.dark);
     expect(renderHook(() => useColorSchemeName()).result.current).toBe('dark');
 
     scheme.mockReturnValue('unspecified');
     expect(renderHook(() => useColors()).result.current).toBe(palettes.light);
-    expect(palettes.light.background).toBe('#FBF4EC');
-    expect(palettes.dark.background).toBe('#121214');
+  });
+
+  test.each([
+    ['light', { background: '#FFFFFF', surface: '#F4F4F5', text: '#111111', muted: '#6B7280', border: '#E5E7EB', accent: '#6A3FD0', onAccent: '#FFFFFF' }],
+    ['dark', { background: '#121214', surface: '#1C1C1E', text: '#F5F5F7', muted: '#9CA3AF', border: '#27272A', accent: '#D0B3FB', onAccent: '#1B1030' }],
+  ] as const)('%s 팔레트는 바탕·칸·글자·보조 글자·구분선·선택 색을 정한 값으로 쓴다', (mode, expected) => {
+    expect(palettes[mode]).toMatchObject(expected);
+  });
+
+  test('노랑은 P 동전에만, 재생 화면 바탕은 두 모드 모두 검정이다', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      expect(palettes[mode].coin).toBe('#FFC93C');
+      expect(palettes[mode].night).toBe('#000000');
+      expect(Object.entries(palettes[mode]).filter(([, value]) => value === '#FFC93C').map(([key]) => key)).toEqual(['coin']);
+    }
   });
 
   test('createThemedStyles는 지금 모드의 스타일시트를 돌려준다', () => {
@@ -51,13 +64,13 @@ describe('공통 부품', () => {
     expect(StyleSheet.flatten(screen.getByText('로고').props.style).letterSpacing).toBe(-1.1);
   });
 
-  test.each(['light', 'dark'] as const)('주 버튼은 %s 모드에서도 노른자 노랑 알약이다', (mode) => {
+  test.each(['light', 'dark'] as const)('주 버튼은 %s 모드에서도 보라 알약이다', (mode) => {
     scheme.mockReturnValue(mode);
     render(<><Button label="1화 무료로 보기" onPress={jest.fn()} /><Button label="닫기" variant="secondary" onPress={jest.fn()} /></>);
 
     const primary = StyleSheet.flatten(screen.getByRole('button', { name: '1화 무료로 보기' }).props.style);
-    expect(primary).toMatchObject({ backgroundColor: palettes[mode].yolk, borderRadius: 9999, minHeight: 48 });
-    expect(StyleSheet.flatten(screen.getByText('1화 무료로 보기').props.style).color).toBe(palettes[mode].onYolk);
+    expect(primary).toMatchObject({ backgroundColor: palettes[mode].accent, borderRadius: 9999, minHeight: 48 });
+    expect(StyleSheet.flatten(screen.getByText('1화 무료로 보기').props.style).color).toBe(palettes[mode].onAccent);
     expect(StyleSheet.flatten(screen.getByRole('button', { name: '닫기' }).props.style).backgroundColor).toBe(palettes[mode].elevated);
   });
 

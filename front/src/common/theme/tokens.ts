@@ -1,60 +1,63 @@
-// peeka 디자인 토큰. 값과 쓰임은 web-prototype/DESIGN.md와 app/globals.css를 따른다.
+// peeka 디자인 토큰. 색은 흰 바탕·회색 칸·보라 선택 하나의 규칙을 따른다(노랑은 P 동전 아이콘에만).
 // 화면 코드는 색 값을 직접 적지 않고 theme.ts의 useColors·createThemedStyles로 지금 모드의 색을 받는다.
 
 const light = {
-  background: '#FBF4EC', // cream
-  surface: '#FFFFFF',
-  elevated: '#EDE2FF', // lavender-soft: 눌린 칸·연한 채움·보조 버튼
-  text: '#2B1D47', // ink
-  muted: '#6E6089',
-  accent: '#6A3FD0', // violet: 선택·링크·진행 막대·탭 밑줄
-  border: '#E8DDF3', // line
-  borderStrong: '#8776AA', // 누를 수 있는 것의 테두리
+  background: '#FFFFFF',
+  surface: '#F4F4F5', // 칸·칩 바탕
+  elevated: '#F4F4F5', // 눌린 칸·보조 버튼·그림 자리
+  text: '#111111',
+  muted: '#6B7280',
+  // 보라는 고른 장르 칩 하나·고른 아래 탭·주 버튼에만 쓴다.
+  accent: '#6A3FD0',
+  onAccent: '#FFFFFF',
+  border: '#E5E7EB', // 구분선
+  borderStrong: '#E5E7EB', // 누를 수 있는 것의 테두리
   danger: '#C4314B',
   warn: '#FADADF', // 주의 띠 바탕
-  rank: '#9B6FE8', // 순위 숫자
-  strip: '#D0B3FB', // 병아리 띠
+  rank: '#111111', // 순위 숫자
+  strip: '#F4F4F5', // 병아리 띠
   lavender: '#D0B3FB', // 마스코트 그림 바탕
   onLavender: '#2B1D47',
-  yolk: '#FFC93C', // 화면마다 주 버튼 하나에만
-  onYolk: '#3D2400',
-  // 영상 위·영상 주변. 라이트는 밤 라벤더, 다크는 거의 검정.
-  night: '#1D1433',
+  coin: '#FFC93C', // 포인트 P 동전 아이콘에만
+  onCoin: '#3D2400',
+  // 영상 위·영상 주변. 재생 화면 바탕은 두 모드 모두 검정.
+  night: '#000000',
   onMedia: '#FFFFFF',
   onMediaMuted: '#DDD3F0',
-  mediaBack: '#1D1433B8', // 그림 위 글자 받침(night 72%)
+  mediaBack: '#000000B8', // 그림 위 글자 받침(검정 72%)
   mediaFill: '#FFFFFF1F',
   mediaLine: '#FFFFFF1F',
   mediaLineStrong: '#FFFFFF3D',
   mediaTrack: '#FFFFFF52',
   mediaScrim: '#0000007A', // 재생 버튼 바탕 등 영상 위의 검정 막
   mediaShadow: '#000000',
-  backdrop: '#1D1433B3', // 떠 있는 창 뒤 가림막
+  backdrop: '#000000B3', // 떠 있는 창 뒤 가림막
 };
 
 export type Palette = { [K in keyof typeof light]: string };
 
 const dark: Palette = {
-  background: '#121214', // ink-night
-  surface: '#1A1A1D',
-  elevated: '#242428',
-  text: '#F2F1F4',
-  muted: '#A8A7B0',
+  background: '#121214',
+  surface: '#1C1C1E',
+  elevated: '#1C1C1E',
+  text: '#F5F5F7',
+  muted: '#9CA3AF',
   accent: '#D0B3FB',
-  border: '#2E2E33',
-  borderStrong: '#7D7D88',
+  onAccent: '#1B1030',
+  border: '#27272A',
+  borderStrong: '#27272A',
   danger: '#FF9FB0',
   warn: '#3A2028',
-  rank: '#D0B3FB',
-  strip: '#242428',
+  rank: '#F5F5F7',
+  strip: '#1C1C1E',
   lavender: '#D0B3FB',
   onLavender: '#2B1D47',
-  yolk: '#FFC93C',
-  onYolk: '#3D2400',
-  night: '#0C0C0E',
+  coin: '#FFC93C',
+  onCoin: '#3D2400',
+  night: '#000000',
   onMedia: '#FFFFFF',
   onMediaMuted: '#D6D5DB',
-  mediaBack: '#0C0C0EB8',
+  mediaBack: '#000000B8',
   mediaFill: '#FFFFFF1F',
   mediaLine: '#FFFFFF1F',
   mediaLineStrong: '#FFFFFF3D',

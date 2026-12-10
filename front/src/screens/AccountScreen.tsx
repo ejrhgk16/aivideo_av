@@ -34,7 +34,7 @@ export function AccountScreen() {
     setDialogVisible(true);
   };
   const closeDialog = () => setDialogVisible(false);
-  const accountTypeLabel = user === null ? '체험 계정' : {
+  const accountTypeLabel = user === null ? '비회원' : {
     GUEST: '게스트',
     MEMBER: '회원',
     OPERATOR: '운영자',
@@ -119,8 +119,8 @@ export function AccountScreen() {
             <SettingItem label="다음 회차 자동 재생" />
             <SettingItem label="화질" />
             <AppText style={styles.muted}>일부 설정 기능은 준비 중이에요.</AppText>
-          </View> : dialog === 'help' ? <AppText style={styles.dialogCopy}>포인트 잔액과 이용 내역을 확인할 수 있어요. 광고와 충전은 실제 결제 없이 체험할 수 있어요. 체험 포인트는 포인트 화면을 나가면 초기화돼요.</AppText>
-            : <AppText style={styles.dialogCopy}>peeka{ '\n' }드라마를 위한 체험 화면</AppText>}
+          </View> : dialog === 'help' ? <AppText style={styles.dialogCopy}>포인트 잔액과 이용 내역을 확인할 수 있어요. 광고를 보면 포인트를 받을 수 있고, 포인트로 회차를 열 수 있어요. 한 번 연 회차는 다시 볼 때 무료예요.</AppText>
+            : <AppText style={styles.dialogCopy}>peeka{ '\n' }짧은 드라마를 엿보고 이어 보는 서비스</AppText>}
           <Button label="닫기" variant="secondary" onPress={closeDialog} />
         </View>
       </View>}

@@ -23,7 +23,7 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
   return <Feather name={name} size={size} color={color ?? colors.text} />;
 }
 
-/** primary는 노른자 노랑 주 버튼이다. 화면마다 가장 중요한 행동 하나에만 쓴다. */
+/** primary는 보라 주 버튼이다. 화면마다 가장 중요한 행동 하나에만 쓴다. */
 export function Button({ label, onPress, variant = 'primary', size = 'default', disabled, icon, style }: {
   label: string; onPress: (event: GestureResponderEvent) => void; variant?: 'primary' | 'secondary' | 'ghost';
   size?: 'default' | 'large'; disabled?: boolean; icon?: ReactNode; style?: StyleProp<ViewStyle>;
@@ -116,13 +116,13 @@ const useStyles = createThemedStyles((colors) => ({
   page: { flex: 1, backgroundColor: colors.background },
   content: { width: '100%', maxWidth: 960, alignSelf: 'center', padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.lg },
   button: { minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderRadius: radius.pill, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
-  primary: { backgroundColor: colors.yolk },
+  primary: { backgroundColor: colors.accent },
   secondary: { backgroundColor: colors.elevated, paddingHorizontal: spacing.md },
   ghost: { backgroundColor: 'transparent', paddingHorizontal: spacing.md },
   // 인증 화면처럼 나이 든 사용자도 쓰는 곳의 큰 버튼(높이 56·글자 18).
   large: { minHeight: 56 },
   largeLabel: textSizes.body18,
-  primaryLabel: { color: colors.onYolk, ...textSizes.body16 },
+  primaryLabel: { color: colors.onAccent, ...textSizes.body16 },
   secondaryLabel: { color: colors.text, ...textSizes.label14 },
   disabled: { opacity: 0.45 }, pressed: { opacity: 0.72 },
   meta: { ...textSizes.label14, color: colors.muted },

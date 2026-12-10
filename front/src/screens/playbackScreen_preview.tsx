@@ -6,7 +6,7 @@ import { VideoView, useVideoPlayer } from 'expo-video';
 import Slider from '@react-native-community/slider';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Modal, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Pressable, Share, StyleSheet, View } from 'react-native';
 import { AppText, Button, EmptyState, Icon, LoadingState, Page } from '@/components/ui';
 import { EpisodeUnlockDialog } from '@/components/EpisodeUnlockDialog';
 import { ApiError, SessionChangedError } from '@/common/http/api';
@@ -110,10 +110,7 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
   const [videoFailed, setVideoFailed] = useState(player.status === 'error');
   const [firstFrameReady, setFirstFrameReady] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [lockedEpisode, setLockedEpisode] = useState<DramaContent['episodes'][number] | null>(null);
-  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState(player.playbackRate);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seeking = useRef(false);
   const previousPlaybackTime = useRef<number | null>(null);
@@ -164,7 +161,6 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
     if (controlsVisible) {
       clearHideTimer();
       setControlsVisible(false);
-      setSpeedMenuOpen(false);
     } else {
       showControls();
     }
@@ -227,8 +223,7 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
     const source = player.addListener('sourceLoad', ({ duration: videoDuration }) => {
       if (Number.isFinite(videoDuration) && videoDuration > 0) setDuration(videoDuration);
     });
-    const rate = player.addListener('playbackRateChange', ({ playbackRate: next }) => setPlaybackRate(next));
-    return () => { time.remove(); source.remove(); rate.remove(); };
+    return () => { time.remove(); source.remove(); };
   }, [player]);
   useEffect(() => {
     showControls();
@@ -283,22 +278,7 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
           <Icon name="x" color={colors.onMedia} />
         </Pressable>
         <View style={styles.heading} />
-        <Pressable onPress={() => setSpeedMenuOpen((open) => !open)} accessibilityRole="button" accessibilityLabel="재생 속도" style={styles.speedButton}>
-          <AppText weight="semibold" style={styles.speedText}>{playbackRate}x</AppText>
-        </Pressable>
-        <Pressable onPress={() => { setSpeedMenuOpen(false); setSettingsOpen(true); }} accessibilityRole="button" accessibilityLabel="더보기 설정" style={styles.moreButton}>
-          <Icon name="more-horizontal" color={colors.onMedia} size={24} />
-        </Pressable>
       </View>
-      {speedMenuOpen && <View style={[styles.speedMenu, { top: insets.top + 60 }]}>
-        {[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} onPress={() => {
-          player.playbackRate = rate;
-          setSpeedMenuOpen(false);
-          showControls();
-        }} style={styles.speedOption} accessibilityRole="button" accessibilityLabel={`${rate}배속`}>
-          <AppText style={[styles.speedOptionText, playbackRate === rate && styles.activeSpeed]}>{rate}x</AppText>
-        </Pressable>)}
-      </View>}
       <View style={styles.sideActions}>
         <Pressable disabled={isRestoring || saving} onPress={() => void toggleSaved()} accessibilityRole="button" accessibilityLabel="저장" accessibilityState={{ disabled: isRestoring || saving, busy: saving, selected: isSaved }} style={styles.sideAction}>
           <Icon name="bookmark" color={isSaved ? colors.lavender : colors.onMedia} />
@@ -330,7 +310,7 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
           </View>
           <AppText style={styles.time}>{formatTime(position)} / {formatTime(duration)}</AppText>
         </View>
-        <Button label={watchLabel} icon={<Icon name="play" size={18} color={colors.onYolk} />} onPress={watchResume} style={styles.watchButton} />
+        <Button label={watchLabel} icon={<Icon name="play" size={18} color={colors.onAccent} />} onPress={watchResume} style={styles.watchButton} />
         <Slider
           style={styles.slider}
           minimumValue={0}
@@ -351,21 +331,6 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
         />
       </View>
     </>}
-    <Modal visible={settingsOpen} transparent animationType="fade" onRequestClose={() => setSettingsOpen(false)} statusBarTranslucent>
-      <View style={styles.settingsBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => setSettingsOpen(false)} accessibilityRole="button" accessibilityLabel="더보기 메뉴 닫기" />
-        <View style={styles.settingsDialog} accessibilityRole="alert" accessibilityLabel="재생 설정">
-          <View style={styles.settingsHeader}>
-            <AppText weight="bold" style={styles.settingsTitle}>재생 설정</AppText>
-            <Pressable onPress={() => setSettingsOpen(false)} accessibilityRole="button" accessibilityLabel="닫기" style={styles.settingsClose}><Icon name="x" color={colors.muted} /></Pressable>
-          </View>
-          <View style={styles.settingsRow}><View style={styles.settingsCopy}><AppText weight="semibold">자막 표시</AppText><AppText style={styles.settingsNote}>자막 정보를 준비하고 있어요.</AppText></View><AppText style={styles.settingsDisabled}>준비 중</AppText></View>
-          <View style={styles.settingsRow}><View style={styles.settingsCopy}><AppText weight="semibold">다음 화 자동 재생</AppText><AppText style={styles.settingsNote}>자동 재생 기능을 준비하고 있어요.</AppText></View><AppText style={styles.settingsDisabled}>준비 중</AppText></View>
-          <View style={[styles.settingsRow, styles.lastSettingsRow]}><View style={styles.settingsCopy}><AppText weight="semibold">신고</AppText><AppText style={styles.settingsNote}>신고 기능을 준비하고 있어요.</AppText></View><AppText style={styles.settingsDisabled}>준비 중</AppText></View>
-          <Button label="닫기" variant="secondary" onPress={() => setSettingsOpen(false)} style={styles.settingsDismiss} />
-        </View>
-      </View>
-    </Modal>
     <EpisodeUnlockDialog
       episode={lockedEpisode}
       dramaTitle={drama.title}
@@ -384,15 +349,8 @@ const useStyles = createThemedStyles((colors) => ({
   video: { width: '100%', height: '100%' },
   placeholder: { backgroundColor: colors.surface },
   topControls: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 18, backgroundColor: colors.mediaScrim },
-  iconButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   heading: { flex: 1 },
-  speedButton: { minWidth: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  speedText: { color: colors.onMedia, fontSize: 13 },
-  moreButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  speedMenu: { position: 'absolute', right: 17, zIndex: 5, backgroundColor: colors.night, borderRadius: 12, padding: 5 },
-  speedOption: { minWidth: 68, minHeight: 38, alignItems: 'center', justifyContent: 'center' },
-  speedOptionText: { color: colors.onMedia, fontSize: 13 },
-  activeSpeed: { color: colors.lavender },
   sideActions: { position: 'absolute', right: 15, bottom: 205, alignItems: 'center', gap: 19 },
   sideAction: { minWidth: 50, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 4 },
   actionLabel: { color: colors.onMedia, fontSize: 10, lineHeight: 14 },
@@ -408,16 +366,5 @@ const useStyles = createThemedStyles((colors) => ({
   episodeText: { flexShrink: 1, color: colors.onMedia, ...textSizes.caption12 },
   time: { color: colors.onMedia, fontSize: 12, fontVariant: ['tabular-nums'] },
   watchButton: { marginTop: spacing.xs },
-  slider: { width: '100%', height: 34, marginTop: 2 },
-  settingsBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 22, backgroundColor: colors.backdrop },
-  settingsDialog: { width: '100%', maxWidth: 420, padding: 22, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 20, borderCurve: 'continuous' },
-  settingsHeader: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  settingsTitle: { fontSize: 20, lineHeight: 28 },
-  settingsClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  settingsRow: { minHeight: 70, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  lastSettingsRow: { borderBottomWidth: 0 },
-  settingsCopy: { flex: 1, gap: 3 },
-  settingsNote: { color: colors.muted, fontSize: 11, lineHeight: 16 },
-  settingsDisabled: { color: colors.muted, fontSize: 11 },
-  settingsDismiss: { marginTop: 10 },
+  slider: { width: '100%', height: 44 },
 }));

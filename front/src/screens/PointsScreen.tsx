@@ -81,7 +81,8 @@ export function PointsScreen() {
   current.current = { owner, version: sessionVersion, active, isRestoring, isCurrentSession };
 
   const [focused, setFocused] = useState(false);
-  const viewingRewards = focused && tab === 'charge' && user !== null && !isRestoring;
+  // 오늘 받을 수 있는 포인트는 두 탭 모두 맨 위에 보이므로 탭과 상관없이 보상 행을 읽는다.
+  const viewingRewards = focused && user !== null && !isRestoring;
   const access = usePaidAccess(viewingRewards);
   const ad = useAdReward(viewingRewards && access.status === 'allowed', access.handleError);
 
@@ -176,7 +177,7 @@ export function PointsScreen() {
   const renderHistoryItem = useCallback(({ item }: { item: PointHistoryItem }) => (
     <View style={styles.historyRow}>
       <View style={styles.historyIcon}>
-        <Icon name={transactionIcons[item.transactionType]} size={18} color={item.amount > 0 ? colors.accent : colors.muted} />
+        <Icon name={transactionIcons[item.transactionType]} size={18} color={colors.muted} />
       </View>
       <View style={styles.historyCopy}>
         <AppText weight="semibold" numberOfLines={1}>{transactionLabels[item.transactionType]}</AppText>
@@ -186,7 +187,7 @@ export function PointsScreen() {
         </AppText> : null}
         <AppText style={styles.historyMeta}>{`거래 후 잔액 ${item.balanceAfter.toLocaleString('ko-KR')}P`}</AppText>
       </View>
-      <AppText weight="semibold" style={[styles.historyAmount, item.amount > 0 ? styles.pointIncrease : styles.pointDecrease]}>
+      <AppText weight="semibold" style={styles.historyAmount}>
         {formatPointChange(item.amount)}
       </AppText>
     </View>
@@ -212,6 +213,9 @@ export function PointsScreen() {
   const adBusy = ad.phase !== 'idle';
   const simulatedAdOpen = ad.simulated && ad.phase === 'watching';
   const adSeconds = ad.simulatedSeconds - ad.secondsLeft;
+  // 칸 수는 서버의 하루 광고 한도, 채운 칸은 오늘 이미 받은 횟수다.
+  const usedToday = offer ? offer.dailyLimit - offer.remainingToday : 0;
+  const todayPoints = offer ? `${(offer.remainingToday * offer.rewardPoints).toLocaleString('ko-KR')}P` : '';
 
   const rewardCard = !user ? <Button label="로그인하고 광고 보상 받기" variant="secondary" disabled={isRestoring}
       onPress={() => router.push('/auth/login')} />
@@ -223,7 +227,7 @@ export function PointsScreen() {
                 accessibilityState={{ disabled: isRestoring || !ad.canWatch || adBusy, busy: adBusy }}
                 disabled={isRestoring || !ad.canWatch || adBusy}
                 onPress={() => void ad.watch()} style={[styles.rewardCard, !ad.canWatch && styles.rewardCardDone]}>
-                <View style={styles.giftIcon}><Icon name="gift" size={22} color={ad.canWatch ? colors.accent : colors.muted} /></View>
+                <View style={styles.giftIcon}><Icon name="gift" size={22} color={ad.canWatch ? colors.text : colors.muted} /></View>
                 <View style={styles.rewardCopy}>
                   <AppText weight="semibold" style={!ad.canWatch ? styles.rewardTitleDone : undefined}>{rewardTitle}</AppText>
                   <AppText style={styles.rewardMeta}>{adRewardBusyLabel(ad) ?? (ad.canWatch
@@ -241,6 +245,19 @@ export function PointsScreen() {
       <AppText weight="semibold" style={styles.backLabel}>뒤로 가기</AppText>
     </Pressable>
     <AppText weight="bold" accessibilityRole="header" style={styles.headingTitle}>포인트</AppText>
+    {offer && access.status === 'allowed' ? <View style={styles.today} accessible accessibilityRole="progressbar"
+      accessibilityLabel={`오늘 받을 수 있는 포인트 ${todayPoints}`}
+      accessibilityValue={{ min: 0, max: offer.dailyLimit, now: usedToday }}>
+      <View style={styles.todayHead}>
+        <AppText weight="semibold" style={styles.todayTitle}>오늘 받을 수 있는 포인트</AppText>
+        <AppText weight="bold" style={styles.todayTitle}>{todayPoints}</AppText>
+      </View>
+      <View style={styles.segments}>
+        {Array.from({ length: offer.dailyLimit }, (_, index) => <View key={index}
+          testID={index < usedToday ? 'today-segment-filled' : 'today-segment'}
+          style={[styles.segment, index < usedToday && styles.segmentFilled]} />)}
+      </View>
+    </View> : null}
     <View style={styles.balanceArea}>
       <AppText style={styles.balanceLabel}>사용 가능한 포인트</AppText>
       <AppText weight="bold" style={styles.balance}>{amount}<AppText weight="bold" style={styles.balanceP}>P</AppText></AppText>
@@ -260,11 +277,6 @@ export function PointsScreen() {
     {tab === 'charge' ? <View style={styles.chargeContent}>
       {user && access.status !== 'allowed' ? <PaidAccessNotice access={access} /> : rewardCard}
       {ad.error ? <AppText accessibilityRole="alert" style={styles.error}>{getErrorMessage(ad.error)}</AppText> : null}
-      <View style={[styles.packCard, styles.packCardDisabled]} accessible accessibilityLabel="포인트 충전 준비 중">
-        <AppText weight="semibold" style={styles.packTitle}>포인트 충전</AppText>
-        <AppText weight="semibold" style={styles.preparing}>준비 중</AppText>
-      </View>
-      <AppText style={styles.notice}>결제 충전은 준비 중이에요.</AppText>
       <View style={styles.footerNote}><Icon name="check-circle" size={16} color={colors.muted} />
         <AppText style={styles.footerText}>한 번 연 회차는 다시 볼 때 무료예요.</AppText></View>
     </View> : <FlatList
@@ -319,24 +331,26 @@ const useStyles = createThemedStyles((colors) => ({
   balanceArea: { alignItems: 'flex-start', gap: spacing.xxs },
   balanceLabel: { color: colors.muted, ...textSizes.label14 },
   balance: { color: colors.text, ...textSizes.heading32 },
-  balanceP: { color: colors.accent, ...textSizes.body18 },
+  balanceP: { color: colors.text, ...textSizes.body18 },
   balanceDescription: { color: colors.muted, ...textSizes.caption12 },
   tabs: { flexDirection: 'row', gap: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
   tab: { minHeight: 46, justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  activeTab: { borderBottomColor: colors.accent },
+  activeTab: { borderBottomColor: colors.text },
   tabLabel: { ...textSizes.label14, color: colors.muted },
   activeLabel: { color: colors.text },
+  today: { gap: spacing.xs },
+  todayHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  todayTitle: { color: colors.text, ...textSizes.label14 },
+  segments: { flexDirection: 'row', gap: spacing.xxs },
+  segment: { flex: 1, height: 6, borderRadius: radius.pill, backgroundColor: colors.border },
+  segmentFilled: { backgroundColor: colors.text },
   chargeContent: { gap: spacing.sm },
   rewardCard: { minHeight: 80, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.borderStrong, padding: spacing.sm },
   rewardCardDone: { backgroundColor: 'transparent', borderColor: colors.border },
-  giftIcon: { width: 48, height: 48, borderRadius: radius.pill, backgroundColor: colors.elevated, alignItems: 'center', justifyContent: 'center' },
+  giftIcon: { width: 48, height: 48, borderRadius: radius.pill, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' },
   rewardCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
   rewardTitleDone: { color: colors.muted },
   rewardMeta: { color: colors.muted, ...textSizes.caption12 },
-  packCard: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.md, paddingHorizontal: spacing.md },
-  packCardDisabled: { backgroundColor: 'transparent', borderColor: colors.border },
-  packTitle: { color: colors.muted, ...textSizes.body16 },
-  preparing: { color: colors.muted, ...textSizes.label14 },
   error: { color: colors.danger, ...textSizes.caption12, textAlign: 'center' },
   notice: { color: colors.muted, ...textSizes.caption12, textAlign: 'center' },
   footerNote: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
@@ -348,9 +362,7 @@ const useStyles = createThemedStyles((colors) => ({
   historyIcon: { width: 40, height: 40, borderRadius: radius.pill, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   historyCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
   historyDetail: { color: colors.muted, ...textSizes.caption12 },
-  pointIncrease: { color: colors.accent },
-  pointDecrease: { color: colors.text },
-  historyAmount: { ...textSizes.body16, flexShrink: 0 },
+  historyAmount: { color: colors.text, ...textSizes.body16, flexShrink: 0 },
   historyMeta: { color: colors.muted, ...textSizes.badge11 },
   historyFooter: { alignItems: 'center', gap: spacing.xs, padding: spacing.sm },
   modalBackdrop: { flex: 1, padding: spacing.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop },
