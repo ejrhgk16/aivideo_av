@@ -5,8 +5,8 @@ import type { PoolConnection } from "mysql2/promise";
 
 import { db } from "@/lib/db";
 
-// Status changes from the project and campaign screens. Only SCHEDULED rows change: publishing never touches a
-// PUBLISHED row and hiding (the cancel action) never deletes anything. published_at stays the scheduled time, so a
+// Status changes from the project and campaign screens. Publishing and hiding (the cancel action) change only
+// SCHEDULED rows; the emergency stop (unpublish) moves PUBLISHED rows to HIDDEN. Nothing is ever deleted. published_at stays the scheduled time, so a
 // row published early still appears in the app only from then. back/src/content/publishDue.ts applies the same
 // publish rule on a schedule; keep the two in step.
 
@@ -103,5 +103,54 @@ export function hideCampaign(campaignUuid: string) {
       [campaignUuid],
     );
     return result.affectedRows ? {} : { error: "공개 예정인 캠페인만 취소할 수 있어요." };
+  });
+}
+
+/**
+ * Emergency stop for a PUBLISHED project: it and its PUBLISHED or SCHEDULED campaigns become HIDDEN. Rows are kept and
+ * published_at is untouched, so nothing a viewer bought or watched is lost.
+ */
+export function unpublishProject(projectUuid: string) {
+  return inTransaction(async (connection) => {
+    const [rows] = await connection.query<RowDataPacket[]>(
+      "SELECT id FROM dramas WHERE uuid = ? AND status = 'PUBLISHED' FOR UPDATE",
+      [projectUuid],
+    );
+    if (!rows[0]) return { error: "공개 중인 프로젝트만 공개 중지할 수 있어요." };
+    await connection.query(
+      "UPDATE dramas SET status = 'HIDDEN', updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND status = 'PUBLISHED'",
+      [rows[0].id],
+    );
+    await connection.query(
+      `UPDATE episodes SET status = 'HIDDEN', updated_at = CURRENT_TIMESTAMP(3)
+        WHERE drama_id = ? AND status IN ('PUBLISHED', 'SCHEDULED')`,
+      [rows[0].id],
+    );
+    return {};
+  });
+}
+
+/**
+ * Emergency stop for one PUBLISHED campaign. When it was the project's last PUBLISHED campaign, the project is hidden
+ * too, so the app never lists a title with nothing to play (the mirror of publishDramaWithEpisodes).
+ */
+export function unpublishCampaign(campaignUuid: string) {
+  return inTransaction(async (connection) => {
+    const [rows] = await connection.query<RowDataPacket[]>(
+      "SELECT id, drama_id AS dramaId FROM episodes WHERE uuid = ? AND status = 'PUBLISHED' FOR UPDATE",
+      [campaignUuid],
+    );
+    if (!rows[0]) return { error: "공개 중인 캠페인만 공개 중지할 수 있어요." };
+    await connection.query(
+      "UPDATE episodes SET status = 'HIDDEN', updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND status = 'PUBLISHED'",
+      [rows[0].id],
+    );
+    await connection.query(
+      `UPDATE dramas d SET d.status = 'HIDDEN', d.updated_at = CURRENT_TIMESTAMP(3)
+        WHERE d.id = ? AND d.status = 'PUBLISHED'
+          AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.drama_id = d.id AND e.status = 'PUBLISHED')`,
+      [rows[0].dramaId],
+    );
+    return {};
   });
 }

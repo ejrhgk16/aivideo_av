@@ -13,11 +13,14 @@ AI DRAMA 관리자 웹. Next.js(App Router)이며 백엔드와 같은 MySQL DB(`
 | `/projects/[projectId]` | 프로젝트 상세와 캠페인 표. `projectId`는 작품 uuid |
 | `/campaigns/[campaignId]` | 캠페인 대시보드. `campaignId`는 회차 uuid |
 | `/upload` | 새 프로젝트 또는 기존 프로젝트에 캠페인 저장. `?projectId=`로 프로젝트를 고른다 |
-| `/ad-rewards` | 광고 보상(`ad_reward_offers`) 목록과 보상 포인트·하루 횟수·활성 여부 수정 |
+| `/ad-rewards` | 광고 보상(`ad_reward_offers`) 목록과 보상 포인트·하루 횟수·활성 여부·Android/iOS 광고 단위 수정 |
+| `/guardian-consents` | 보호자 동의 완료 기록. `?userUuid=`로 사용자를 찾거나 동의 대기 목록에서 고르고, 최근 기록 20건을 본다 |
 
 - 작품·회차·장르·제작사는 DB 실데이터다. 노출수·조회수·비율·이탈 곡선은 수집 테이블이 없어 `src/lib/sampleMetrics.ts`가 회차 uuid와 날짜로 만든 예시 숫자이며, 화면에 `샘플 지표`로 표시한다. 샘플 조회율은 정의(빼꼼 노출 뒤 24시간 내 전환)와 달리 조회수 ÷ 노출수로 근사하고, 작품 노출수는 회차별 샘플 노출의 합이다.
 - 노출수·조회율은 작품 단위라 목록과 프로젝트 KPI에만 둔다. 캠페인 화면과 프로젝트의 캠페인 표에는 없다.
 - 기간은 `?range=7|28|90`(기본 28)이고 KST 날짜 기준이다.
+- 색은 앱 토큰([`front/src/common/theme/tokens.ts`](../front/src/common/theme/tokens.ts))과 같은 값을 `src/app/globals.css` 변수로 쓴다: 흰 바탕과 흰 카드(테두리), 회색 보조 면(사이드바·표 머리·탭), 보라는 주 버튼과 고른 메뉴·탭에만 쓴다. OS 설정에 따라 다크 모드로 바뀐다. 글자 대비는 두 모드 모두 4.5:1 이상이며, 회색 면 위 보조 글자만 `--muted-on-surface`로 한 단계 진하다. 앱 토큰 색이 바뀌면 이 변수도 같이 고친다.
+- 로고(`public/logo.png`)와 피카 루프(`public/peeka/*.webp`, 앱의 5종을 그대로 둬서 지금 쓰지 않는 `locked`도 있다)는 `front/assets/images/peeka/`의 복사본이다. 앱 그림이 바뀌면 다시 복사한다. 피카는 `PeekaMascot`(`src/components/ui.tsx`)으로 빈 상태·오류·로딩·업로드 진행·광고 보상 안내·보호자 동의 빈 목록에만 장식으로 둔다. 움직임을 유지하려고 `next/image`가 아니라 `<img>`로 그리며, OS가 동작 줄이기를 켜면 움직이지 않는 로고를 보여 준다.
 
 ## 로그인
 
@@ -35,7 +38,7 @@ AI DRAMA 관리자 웹. Next.js(App Router)이며 백엔드와 같은 MySQL DB(`
 1. **준비(서버 액션 `prepareUpload`)**: 입력과 파일 정보(이름·형식·크기)를 검사하고 DB에서 제작사·장르·프로젝트·회차 번호를 확인한다. 작품·회차·이미지·영상 UUID와 저장 키를 정하고, 정한 내용을 `ADMIN_SESSION_SECRET`으로 서명한 토큰(2시간 유효)으로 브라우저에 준다. **PUT URL은 이 단계에서 만들지 않는다.** 올릴 파일 순서(작은 이미지 먼저, 영상 마지막)만 함께 준다.
 2. **업로드(브라우저)**: 파일을 서버를 거치지 않고 S3에 직접 PUT한다(서버 액션 본문 한도 1MB). 파일마다 보내기 직전에 `createFileUploadUrl`을 불러 그 파일 1개의 presigned PUT URL(10분 유효, `Content-Type`·크기 고정)을 받는다. URL 유효시간이 10분이라 한꺼번에 받으면 뒤에 올리는 500MB 영상을 시작할 때 이미 만료될 수 있어, 파일별로 발급한다. 포스터·표지(WEBP)를 먼저 올리고 영상을 마지막에 올린다.
 3. **저장(서버 액션 `saveUpload`)**: 같은 토큰이 이미 저장됐으면 새로 만들지 않고 그 작품을 그대로 돌려준다(저장 버튼을 두 번 눌러도 작품·회차는 하나). 그다음 `releaseAt`이 지금보다 과거인지 다시 확인하고(준비 시점 확인 + 업로드·재시도 사이에 지날 수 있다), 각 객체를 HeadObject로 확인(있는지, 크기, `Content-Type`)한 뒤 한 트랜잭션으로 `dramas`·`drama_genres`(새 프로젝트), `episodes`, `content_videos`(`EPISODE`·`FULL`·`display_order=1`), `content_images`(포스터 `DRAMA`·`POSTER`, 표지 `EPISODE`·`EPISODE_COVER`)를 넣는다.
-4. **실패와 재시도**: 업로드나 저장이 실패해도 S3에 올라간 객체를 바로 지우지 않는다. 입력이 같으면 같은 plan 토큰으로 다시 저장하고, 이미 올라간 파일은 건너뛰고 실패한 파일만 다시 올린다. 입력을 고치면 새 plan이 시작된다.
+4. **실패와 재시도**: 업로드나 저장이 실패해도 S3에 올라간 객체를 바로 지우지 않는다. 입력이 같으면 같은 plan 토큰으로 다시 저장하고, 이미 올라간 파일은 건너뛰고 실패한 파일만 다시 올린다. 입력을 고치면 새 plan이 시작된다. 준비·업로드 중에는 **업로드 취소**로 보내던 PUT을 멈출 수 있고(준비 요청은 끝난 직후 멈춘다), 취소 뒤에도 같은 규칙으로 이어서 올린다. 저장 단계는 취소할 수 없다.
 5. **만료 뒤 정리**: 2시간이 지난 토큰은 업로드도 저장도 할 수 없다. 업로드 화면은 이 브라우저가 남긴 plan 토큰을 `localStorage`(`admin.uploadPlans`)에 두었다가, 만료된 토큰을 `abortUpload`로 서버에 넘겨 `discardExpiredUpload`가 지우게 한다. 이때도 `content_videos`·`content_images`의 저장된 행이 가리키는 객체는 지우지 않으므로, 이미 저장된 작품의 영상·이미지가 사라질 수 없다.
 
 | 파일 | 허용 | 저장 키(`back/src/content/mediaStorage.ts`와 같음, `src/lib/mediaKeys.ts`) |
@@ -47,20 +50,32 @@ AI DRAMA 관리자 웹. Next.js(App Router)이며 백엔드와 같은 MySQL DB(`
 - 저장 키 확장자가 `.webp`·`.mp4`로 정해져 있어 PNG·JPG는 받지 않는다(서버 변환 라이브러리를 들이지 않으려는 선택). WebP로 바꿔 올린다.
 - 영상 길이(`duration_ms`)는 브라우저가 읽은 메타데이터다. 서버는 1ms 이상·3시간 이하 정수인지만 확인한다(서버에 ffprobe를 두지 않음).
 - 상태는 `SCHEDULED`이고 `published_at`은 입력한 공개 예정 일시(KST)를 UTC로 바꾼 값이다. 앱 API는 `PUBLISHED`이면서 `published_at`이 지난 것만 내보낸다.
+- 보내는 동안 입력과 파일 선택을 잠그고, 지금 올리는 파일의 진행률(%)을 따로 보여 준다. 탭을 닫거나 새로 고치면 브라우저가 한 번 묻고, 다른 화면으로 옮기면 보내던 업로드를 멈춘다.
 
-## 공개·공개 취소
+## 공개·공개 취소·공개 중지
 
 - 프로젝트 화면 **공개하기**: 영상(`FULL`)이 있는 `SCHEDULED` 캠페인을 `PUBLISHED`로 바꾸고, 프로젝트가 `SCHEDULED`이면 공개 회차가 생긴 뒤 함께 공개한다. 캠페인 화면 **공개하기**는 그 회차와 (아직 `SCHEDULED`인) 프로젝트를 공개한다.
 - `published_at`은 바꾸지 않는다. 예정 일시 전에 공개하면 앱에는 그 시각부터 보인다.
 - **공개 취소**는 `SCHEDULED`인 프로젝트(와 그 `SCHEDULED` 캠페인) 또는 캠페인을 `HIDDEN`으로 바꾼다. 행은 지우지 않는다. 이미 `PUBLISHED`인 행은 공개·취소 어느 쪽도 바꾸지 않는다.
+- **공개 중지**(긴급 비공개)는 `PUBLISHED`인 것만 `HIDDEN`으로 바꾼다. 프로젝트 화면은 한 트랜잭션에서 프로젝트와 그 `PUBLISHED`·`SCHEDULED` 캠페인을 모두 숨기고, 캠페인 화면은 그 회차를 숨기고, 같은 트랜잭션에서 그 프로젝트에 `PUBLISHED` 회차가 하나도 남지 않으면 프로젝트도 `HIDDEN`으로 바꾼다(앱에 0화 작품이 남지 않게, 공개 때 프로젝트를 함께 여는 규칙의 반대). 숨긴 회차는 이미 구매한 사용자도 재생할 수 없다. 행·`published_at`·구매 기록은 지우거나 바꾸지 않는다. `HIDDEN`을 다시 공개하는 버튼은 없다.
 - 예정 일시가 지난 `SCHEDULED` 행은 백엔드의 [콘텐츠 공개 예약](../back/README.md#콘텐츠-공개-예약) 명령이 같은 규칙으로 공개한다.
 
 ## 광고 보상
 
 - 앱의 "광고 보고 {N}P 받기" 보상을 보여 주고 고친다. 코드(`AD_REWARD_DEFAULT` 등)는 바꿀 수 없다. 행은 백엔드 마이그레이션 `SeedAdRewardOffers20261205000000`이 넣는다.
 - 보상 포인트는 1~10,000, 하루 횟수는 1~100 정수다(DB는 둘 다 0보다 커야 한다). 벗어나면 입력란 아래 오류로 거절한다.
-- 저장은 서버 액션 `saveAdRewardOffer`(운영자 확인 → 입력 재검사 → 한 트랜잭션에서 `ad_reward_offers` 수정과 `ad_reward_offer_changes` 기록)이다. 기록에는 운영자 `users.id`, 이전 값·새 값, 시각(`created_at`)이 남는다. 바뀐 값이 없으면 저장하지 않는다. 앱 API(`GET /me/ad-rewards`)에는 바로 반영된다.
-- **보상 포인트를 바꾸면 AdMob 콘솔에서 광고 단위의 보상 수량도 같은 값으로 바꾼다.** AdMob SSV의 보상 수량이 `reward_points`와 다르면 백엔드가 지급을 거절한다. 앱은 플랫폼마다 광고 단위 하나를 쓰므로 그 보상 수량과 다른 보상은 꺼 둔다. 자세한 내용은 [백엔드 광고 보상 설정](../back/README.md#광고-보상-설정).
+- 보상마다 Android·iOS 보상형 광고 단위(`ad_unit_id_android`·`ad_unit_id_ios`)를 따로 넣는다. 앞뒤 공백을 지우고, 비우면 NULL이다. 값은 100자 이하 `ca-app-pub-숫자/숫자` 형식이어야 하며 앱 ID(`~` 포함)는 거절한다. 광고 단위가 빈 플랫폼의 앱에는 그 보상이 보이지 않으므로, 활성 보상인데 비어 있으면 입력란 아래에 경고를 띄운다(저장은 막지 않음).
+- 저장은 서버 액션 `saveAdRewardOffer`(운영자 확인 → 입력 재검사 → 한 트랜잭션에서 `ad_reward_offers` 수정과 `ad_reward_offer_changes` 기록)이다. 기록에는 운영자 `users.id`, 보상 포인트·하루 횟수·활성 여부·광고 단위 두 개의 이전 값·새 값, 시각(`created_at`)이 남는다. 다섯 값 중 바뀐 값이 없으면 저장하지 않는다. 앱 API(`GET /me/ad-rewards`)에는 바로 반영된다.
+- **AdMob 콘솔에서 그 광고 단위의 보상 수량을 이 보상의 `reward_points`와 같은 값으로 맞춘다.** SSV 보상 수량이 다르거나 다른 보상의 광고 단위로 들어온 완료는 백엔드가 지급을 거절한다. 입력한 광고 단위는 백엔드 환경 변수 `ADMOB_REWARDED_AD_UNIT_IDS`에도 있어야 지급된다. 화면 위 안내 문구도 같은 내용이다. 자세한 내용은 [백엔드 광고 보상 설정](../back/README.md#광고-보상-설정).
+
+## 보호자 동의
+
+- `/guardian-consents`는 실제 보호자 확인 절차를 거친 사용자를 운영자가 동의 완료(`GRANTED`)로 기록하는 화면이다. 규칙은 [백엔드 README](../back/README.md) 출시 배포 절차 2번을 따른다.
+- 대상은 백엔드 `back/src/identity/guardianConsent.ts`와 같은 기준이다: 생년월일이 있고 KST 기준 만 14세 미만인 소비자 계정(운영자·파트너 제외). 생년월일이 없으면 나이를 모르므로 대상이 아니다(미리 `GRANTED`를 찍으면 나중에 동의 검사를 건너뛰게 된다).
+- 사용자는 UUID로 찾거나, 동의 대기 목록(활성 계정 중 대상이면서 `NONE`·`PENDING`, `PENDING` 먼저·최근 가입 순 50명)에서 고른다. 대상이 아니거나 이미 `GRANTED`인 사용자는 기록 폼 대신 이유를 보여 주고, 서버 액션도 같은 규칙으로 거절한다.
+- 증빙 메모(어떤 절차로 확인했는지)는 필수이며 앞뒤 공백을 뺀 1~500자다. 저장 전에 한 번 더 확인을 묻는다.
+- 저장은 서버 액션 `grantConsent`(운영자 확인 → 입력 재검사 → 한 트랜잭션)다. ① 사용자 행을 읽어(잠금 없음, `peeka_admin`은 `users`에 칼럼 단위 UPDATE만 있어 `FOR UPDATE`에 기대지 않는다) 대상이 아니거나 이미 `GRANTED`면 거절 ② `UPDATE users`는 동의 칼럼 세 개만, 상태가 ①에서 읽은 값(`NONE`·`PENDING`)과 같을 때만 바꾸고(`WHERE uuid = ? AND guardian_consent_status = ?`) 바뀐 행이 1이 아니면 롤백 ③ `INSERT … SELECT`로 `guardian_consent_changes`에 사용자·운영자·이전 상태·`GRANTED`·증빙 메모를 넣고, 넣은 행이 1이 아니면 롤백한다. 동의를 되돌리는 기능은 없다.
+- 화면 아래에 최근 기록 20건(시각·사용자·이전→새 상태·운영자·증빙 메모)을 보여 준다.
 
 ## 환경·실행
 

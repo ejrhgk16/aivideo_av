@@ -16,7 +16,42 @@ const repository = () => ({
 });
 
 describe('PublicCollectionService scheduling boundaries', () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it('uses the lowest display order per image kind and keeps all campaigns in order', async () => {
+    vi.stubEnv('AWS_REGION', 'ap-northeast-2');
+    vi.stubEnv('S3_BUCKET', 'test-bucket');
+    const collections = repository();
+    collections.findOne.mockResolvedValue({ id: 1, code: 'HOME_FEATURED' });
+    const items = repository();
+    items.find.mockResolvedValue([{ dramaId: 7, displayOrder: 1, startsAt: null, endsAt: null }]);
+    const dramas = repository();
+    dramas.find.mockResolvedValue([{ id: 7, status: 'PUBLISHED', publishedAt: new Date(0) }]);
+    const images = repository();
+    const rows = [
+      { contentId: 7, kind: 'POSTER', displayOrder: 3, storageKey: 'poster-3.webp' },
+      { contentId: 7, kind: 'CAMPAIGN', displayOrder: 2, storageKey: 'banner-2.webp' },
+      { contentId: 7, kind: 'POSTER', displayOrder: 1, storageKey: 'poster-1.webp' },
+      { contentId: 7, kind: 'CAMPAIGN', displayOrder: 1, storageKey: 'banner-1.webp' },
+    ];
+    images.find.mockImplementation(async ({ order }) => order?.displayOrder === 'ASC'
+      ? [...rows].sort((a, b) => a.displayOrder - b.displayOrder)
+      : rows);
+    const service = new PublicCollectionService(
+      collections as never, items as never, dramas as never,
+      repository() as never, repository() as never, repository() as never,
+      images as never, repository() as never, repository() as never,
+    );
+
+    const { dramas: [drama] } = await service.getCollection('HOME_FEATURED');
+    expect(drama.imageUrls.poster).toMatch(/\/poster-1\.webp$/);
+    expect(drama.imageUrls.campaigns).toEqual([
+      expect.stringMatching(/\/banner-1\.webp$/), expect.stringMatching(/\/banner-2\.webp$/),
+    ]);
+  });
 
   it('excludes non-public dramas and items outside their display window', async () => {
     const now = new Date('2026-10-09T00:00:00Z');

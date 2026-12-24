@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import { ApiError } from '@/common/http/api';
 import { useUser } from '@/features/user/UserProvider';
 import { getAdRewardPlayer } from './adRewardPlayer';
@@ -13,6 +14,13 @@ const VERIFY_INTERVAL_MS = 2000;
 type OffersState = { key: string; status: 'loading' | 'loaded' | 'error'; offers: AdRewardOffer[] };
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function hasUnitForThisPlatform(offer: AdRewardOffer): boolean {
+  if (!offer.adUnitIds || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return true;
+  const own = Platform.OS === 'ios' ? offer.adUnitIds.ios : offer.adUnitIds.android;
+  const other = Platform.OS === 'ios' ? offer.adUnitIds.android : offer.adUnitIds.ios;
+  return Boolean(own?.trim()) || !other?.trim();
+}
 
 /**
  * Rewarded-ad flow: start a claim, show the ad, complete the claim and apply the new balance.
@@ -71,7 +79,9 @@ export function useAdReward(active: boolean, onAccessError?: (error: unknown) =>
   useEffect(() => { cancel(); }, [key, enabled, cancel]);
 
   const visibleOffers = offersState?.key === key ? offersState : null;
-  const offers = visibleOffers?.offers ?? [];
+  // SDK 광고는 보상의 이 플랫폼 단위로 봐야 SSV가 통과한다. 다른 플랫폼에만 단위가 있는 보상은 고르지 않는다.
+  // 양쪽 다 비었거나 단위가 없는 보상은 빌드 단위로 보여 주도록 그대로 둔다.
+  const offers = (visibleOffers?.offers ?? []).filter((item) => player?.kind !== 'sdk' || hasUnitForThisPlatform(item));
   const offer = offers.find((item) => item.remainingToday > 0) ?? offers[0] ?? null;
 
   const isCurrentRun = (id: number, version: number) => mounted.current && run.current === id && isCurrentSession(version);
@@ -128,7 +138,7 @@ export function useAdReward(active: boolean, onAccessError?: (error: unknown) =>
         return;
       }
       setPhase('watching');
-      const result = await player.show(claim.ssv, controller.signal);
+      const result = await player.show(claim.ssv, controller.signal, claim.adUnitIds ?? offer.adUnitIds ?? null);
       if (!isCurrentRun(id, version)) return;
       if (result !== 'earned') {
         activeAd.current = null;

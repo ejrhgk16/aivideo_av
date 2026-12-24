@@ -11,7 +11,7 @@ const light = {
   accent: '#6A3FD0',
   onAccent: '#FFFFFF',
   border: '#E5E7EB', // 구분선
-  borderStrong: '#E5E7EB', // 누를 수 있는 것의 테두리
+  borderStrong: '#D4D4D8', // 누를 수 있는 것의 테두리. 구분선보다 한 단계 진해 잠긴 회차 칸 같은 테두리만 있는 칸이 보인다.
   danger: '#C4314B',
   warn: '#FADADF', // 주의 띠 바탕
   rank: '#111111', // 순위 숫자
@@ -44,7 +44,7 @@ const dark: Palette = {
   accent: '#D0B3FB',
   onAccent: '#1B1030',
   border: '#27272A',
-  borderStrong: '#27272A',
+  borderStrong: '#3F3F46',
   danger: '#FF9FB0',
   warn: '#3A2028',
   rank: '#F5F5F7',

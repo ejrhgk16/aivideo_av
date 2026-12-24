@@ -80,7 +80,17 @@ export default async function CampaignPage({ params, searchParams }: {
                     secondary: true,
                   },
                 ]
-              : []
+              : campaign.status === "PUBLISHED"
+                ? [
+                    {
+                      change: "unpublishCampaign",
+                      label: "공개 중지",
+                      confirm:
+                        "이 캠페인을 숨김으로 바꿀까요? 앱에서 바로 사라지고, 이미 구매한 사용자도 재생할 수 없게 돼요. 남은 공개 회차가 없으면 프로젝트도 함께 숨겨져요. 데이터와 구매 기록은 지우지 않아요.",
+                      secondary: true,
+                    },
+                  ]
+                : []
           }
         />
       }

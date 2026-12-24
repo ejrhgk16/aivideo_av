@@ -101,6 +101,15 @@ export default async function ProjectPage({ params, searchParams }: {
       secondary: true,
     });
   }
+  if (project.status === "PUBLISHED") {
+    statusActions.push({
+      change: "unpublishProject",
+      label: "공개 중지",
+      confirm:
+        "프로젝트와 공개·공개 예정 캠페인을 모두 숨김으로 바꿀까요? 앱 목록과 재생에서 바로 사라져요. 데이터와 구매 기록은 지우지 않아요.",
+      secondary: true,
+    });
+  }
   // filter(Boolean) drops the genre part when a project has no genres yet.
   const summary = [
     statusLabel(project.status, project.publishedAt, now),

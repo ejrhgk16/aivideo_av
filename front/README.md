@@ -39,8 +39,32 @@ npm --prefix front run start -- --port 8081
 - 광고 SDK는 Expo Go에서 동작하지 않는다. 실제 광고를 보려면 개발 빌드가 필요하다: `npx expo prebuild` 후 `npm --prefix front run android -- --port 8081`(iOS는 macOS) 또는 EAS 개발 빌드.
 - AdMob 앱 ID(`ca-app-pub-…~…`, 물결)는 `app.config.ts`가 `ADMOB_ANDROID_APP_ID`·`ADMOB_IOS_APP_ID`에서 읽어 `react-native-google-mobile-ads` 플러그인에 넣는다. 비우면 Google 샘플 앱 ID(테스트 광고만)다. 앱 ID는 네이티브 빌드(prebuild·EAS)에 들어가므로 `.env.production` 또는 EAS 빌드 환경 변수에 넣고 다시 빌드한다. 광고 단위 ID(`/`) 형식이거나, 실제 광고 단위 ID를 넣고 앱 ID를 비우면 설정 오류로 멈춘다.
 - 광고 단위 ID(`ca-app-pub-…/…`, 슬래시)는 `.env.production`의 `EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_ANDROID`, `EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_IOS`에 넣는다(공개 값). 같은 값을 백엔드 `ADMOB_REWARDED_AD_UNIT_IDS`에도 넣는다. 개발 빌드(`__DEV__`)는 값이 없으면 Google 테스트 광고 단위를 쓰고, 운영 빌드에 값이 없으면 광고 메뉴를 숨긴다. Google 테스트 광고 단위는 개발 빌드에서만 쓴다.
-- 플랫폼마다 광고 단위 하나로 모든 보상을 보여 주고, 남은 횟수가 있는 첫 보상을 고른다. 광고 단위의 보상 수량과 `reward_points`가 다른 보상은 서버가 거절하므로 운영에서는 관리자 화면에서 꺼 둔다([백엔드 광고 보상 설정](../back/README.md#광고-보상-설정)).
+- 광고는 서버가 보상마다 내려주는 `adUnitIds`의 현재 플랫폼 단위로 보여 주고, 그 값이 없으면 위 빌드 환경 변수 단위를 쓴다. 다른 플랫폼에만 단위가 있는 보상은 고르지 않으며, 남은 횟수가 있는 첫 보상을 고른다. 광고 단위의 보상 수량과 `reward_points`가 다르면 서버가 거절한다([백엔드 광고 보상 설정](../back/README.md#광고-보상-설정)).
 - 개발 백엔드(`AD_REWARD_PROVIDER=dev`)는 광고가 끝난 뒤 완료 요청만으로 지급한다. 운영 백엔드는 AdMob SSV가 도착해야 지급하며, 앱은 완료 요청을 2초 간격으로 최대 6번 다시 보낸다.
+
+## EAS 빌드
+
+프로필은 `eas.json`에 있다. 네이티브 폴더는 커밋하지 않고 EAS가 `app.json`·`app.config.ts`로 만든다.
+
+| 프로필 | 결과 | EAS 환경 |
+| --- | --- | --- |
+| `development` | 디버그 빌드(Android APK, iOS ad hoc). 개발 서버(Metro)에 연결해야 화면이 뜬다. `expo-dev-client`가 없어 `developmentClient`는 켜지 않았다 | `development` |
+| `preview` | 링크로 설치하는 내부 베타(Android APK, iOS ad hoc은 등록한 기기만) | `preview` |
+| `production` | 스토어용(Android AAB, iOS TestFlight·App Store). 빌드 번호는 EAS가 관리하고 자동으로 올린다 | `production` |
+
+1. `front/`에서 `npx eas-cli@latest login`, `npx eas-cli@latest init`을 실행한다. 생성된 `extra.eas.projectId`는 `app.json`에 둔다.
+2. EAS 환경마다 `.env.example`의 키를 등록한다(`npx eas-cli@latest env:create` 또는 Expo 대시보드). 로컬 `.env.*`는 클라우드 빌드에 올라가지 않는다. AdMob 앱 ID를 secret으로 등록하면 eas-cli가 읽지 못해 설정 오류가 날 수 있으므로 plaintext 또는 sensitive로 둔다.
+3. 빌드한다.
+
+```powershell
+npx eas-cli@latest build --profile preview --platform android
+npx eas-cli@latest build --profile production --platform ios
+npx eas-cli@latest submit --profile production --platform ios
+```
+
+- TestFlight에는 `production` 빌드만 올릴 수 있다. `preview`의 iOS 빌드는 ad hoc이라 올릴 수 없다.
+- `preview`·`production`은 `__DEV__`가 아니므로 광고 단위 ID가 없으면 광고 메뉴를 숨긴다. 실제 광고 단위로 시험할 때는 AdMob 콘솔에 시험 기기를 먼저 등록한다. 등록하지 않은 기기에서 직접 광고를 반복해 보면 무효 트래픽이 될 수 있다.
+- AdMob 앱 ID를 비운 `production` 빌드도 Google 샘플 ID로 성공하므로 스토어 제출 전에 등록 여부를 확인한다.
 
 ## 인증 시안 소스
 

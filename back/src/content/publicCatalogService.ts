@@ -313,12 +313,20 @@ export class PublicCatalogService {
     const genresById = new Map(genres.map((genre) => [genre.id, genre]));
     const episodeImages = episodes.length === 0
       ? []
-      : await this.contentImageRepository.findBy({
-        contentType: 'EPISODE',
-        contentId: In(episodes.map((episode) => episode.id)),
-        kind: 'EPISODE_COVER',
+      : await this.contentImageRepository.find({
+        where: {
+          contentType: 'EPISODE',
+          contentId: In(episodes.map((episode) => episode.id)),
+          kind: 'EPISODE_COVER',
+        },
+        order: { displayOrder: 'ASC' },
       });
-    const episodeImagesById = new Map(episodeImages.map((image) => [image.contentId, image.storageKey]));
+    const episodeImagesById = new Map<number, string>();
+    for (const image of episodeImages) {
+      if (!episodeImagesById.has(image.contentId)) {
+        episodeImagesById.set(image.contentId, image.storageKey);
+      }
+    }
 
     const dramaImages = mapImages(images);
     return {

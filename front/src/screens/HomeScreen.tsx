@@ -224,6 +224,18 @@ export function HomeScreen() {
       () => { if (generation.current === requestGeneration && isCurrentSession(version)) setGenresStatus('error'); },
     );
   };
+  const retryCollection = (code: 'HOME_FEATURED' | 'EDITORIAL_TOP_3') => {
+    const requestGeneration = generation.current;
+    const version = sessionVersion;
+    const setCollection = code === 'HOME_FEATURED' ? setFeatured : setTopThree;
+    const setStatus = code === 'HOME_FEATURED' ? setFeaturedStatus : setTopThreeStatus;
+    const isCurrent = () => generation.current === requestGeneration && isCurrentSession(version);
+    setStatus('loading');
+    void getHomeCollection(code).then(
+      (collection) => { if (isCurrent()) { setCollection(collection); setStatus('loaded'); } },
+      () => { if (isCurrent()) setStatus('error'); },
+    );
+  };
   const retryCatalog = () => void loadCatalog(generation.current, sessionVersion);
 
   const heroResponder = useMemo(() => PanResponder.create({
@@ -235,39 +247,38 @@ export function HomeScreen() {
   }), [featuredDramas.length, heroWidth]);
   const contentWidth = Math.min(width, 960);
   const posterWidth = Math.round(Math.min(Math.max(contentWidth * 0.3, 104), 160));
-  const rankPosterWidth = Math.round(Math.min(contentWidth * 0.2, 112));
   const contentLoading = isRestoring || (tab === '오늘'
     ? featuredStatus === 'loading' || topThreeStatus === 'loading' || catalogStatus === 'loading' || historyStatus === 'loading'
     : tab === '랭킹' ? topThreeStatus === 'loading'
       : genresStatus === 'loading');
 
   const tabBar = <View style={styles.tabs} accessibilityRole="tablist">{tabs.map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: item === tab }} style={[styles.tab, item === tab && styles.selectedTab]} hitSlop={{ top: 6, bottom: 6 }} onPress={() => setTab(item)}><AppText weight="semibold" style={[styles.tabText, item === tab && styles.selectedText]}>{item}</AppText></Pressable>)}</View>;
-  const collectionState = (status: CollectionStatus, title: string, emptyDescription: string) => status === 'loading'
+  const collectionState = (status: CollectionStatus, title: string, emptyDescription: string, onRetry: () => void) => status === 'loading'
     ? <LoadingState />
     : status === 'error'
-      ? <EmptyState title={title + '을 불러오지 못했어요'} description="잠시 후 다시 확인해 주세요." />
+      ? <EmptyState title={title + '을 불러오지 못했어요'} description="잠시 후 다시 확인해 주세요." action="다시 시도" onAction={onRetry} />
       : <EmptyState title={title + ' 작품이 없어요'} description={emptyDescription} />;
 
   const heroSection = <View style={[styles.hero, hero ? { minHeight: Math.max(Math.round(contentWidth * 1.25), 480) } : styles.heroBlank]} onLayout={(event) => setHeroWidth(event.nativeEvent.layout.width)} {...heroResponder.panHandlers}>
     {hero ? <ApiDramaImage imageUrl={hero.imageUrls.homeHero ?? hero.imageUrls.poster ?? hero.imageUrls.detailCover} title={hero.title} style={StyleSheet.absoluteFill as ImageStyle} /> : null}
     {hero ? <LinearGradient pointerEvents="none" colors={['transparent', colors.mediaBack, colors.night]} locations={[0.3, 0.6, 1]} style={StyleSheet.absoluteFill} /> : null}
     {hero ? <View style={styles.heroContent}>
-      <AppText style={styles.heroMeta}>{genreLabel(hero)}  ·  {hero.publishedEpisodeCount}화  ·  {hero.freeEpisodeCount}화까지 무료</AppText>
+      <AppText style={styles.heroMeta}>{genreLabel(hero)}  ·  {hero.publishedEpisodeCount}화{hero.freeEpisodeCount > 0 ? `  ·  ${hero.freeEpisodeCount}화까지 무료` : null}</AppText>
       <Pressable accessibilityRole="button" accessibilityLabel={hero.title + ' 작품 소개'} style={styles.heroTitleButton} onPress={() => openDetail(hero)}>
         <AppText weight="bold" style={styles.heroTitle}>{hero.title}</AppText><Icon name="chevron-right" size={22} color={colors.onMedia} />
       </Pressable>
       {width >= 701 && hero.shortDescription ? <AppText style={styles.heroDescription}>{hero.shortDescription}</AppText> : null}
       <View style={styles.heroActions}>
         <Button size="compact" style={styles.heroButton} label={heroLabel} disabled={isRestoring || heroLoading} icon={<Icon name="play" size={16} color={colors.onAccent} />} onPress={startHero} />
-        <Pressable accessibilityRole="button" accessibilityLabel="저장" accessibilityState={{ selected: heroSaved, disabled: !heroPreview || isRestoring || saving, busy: saving }} disabled={!heroPreview || isRestoring || saving} onPress={() => void toggleHeroSaved()} style={[styles.saveButton, heroSaved && styles.saveButtonActive, !heroPreview && styles.disabled]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="저장" accessibilityState={{ selected: heroSaved, disabled: !heroPreview || isRestoring || saving, busy: saving }} disabled={!heroPreview || isRestoring || saving} hitSlop={2} onPress={() => void toggleHeroSaved()} style={[styles.saveButton, heroSaved && styles.saveButtonActive, !heroPreview && styles.disabled]}>
           <Icon name="bookmark" size={22} color={colors.onMedia} />
         </Pressable>
       </View>
       {featuredDramas.length > 1 ? <View style={styles.heroPagination}>
-        {featuredDramas.map((drama, index) => <Pressable key={drama.uuid} style={styles.heroPageButton} accessibilityRole="button" accessibilityLabel={`${drama.title} 대표 작품으로 보기, ${featuredDramas.length}편 중 ${index + 1}번째`} accessibilityState={{ selected: heroIndex === index }} onPress={() => setHeroIndex(index)}><View style={[styles.heroPageLine, heroIndex === index && styles.activePageLine]} /></Pressable>)}
+        {featuredDramas.map((drama, index) => <Pressable key={drama.uuid} style={styles.heroPageButton} hitSlop={2} accessibilityRole="button" accessibilityLabel={`${drama.title} 대표 작품으로 보기, ${featuredDramas.length}편 중 ${index + 1}번째`} accessibilityState={{ selected: heroIndex === index }} onPress={() => setHeroIndex(index)}><View style={[styles.heroPageLine, heroIndex === index && styles.activePageLine]} /></Pressable>)}
         <AppText accessible={false} style={styles.heroPageNumber}>{heroIndex + 1} / {featuredDramas.length}</AppText>
       </View> : null}
-    </View> : <View style={styles.heroEmpty}>{collectionState(featuredStatus, '추천 작품', '추천 작품이 없습니다.')}</View>}
+    </View> : <View style={styles.heroEmpty}>{collectionState(featuredStatus, '추천 작품', '추천 작품이 없습니다.', () => retryCollection('HOME_FEATURED'))}</View>}
   </View>;
 
   const resumeSection = history.length > 0 ? <View style={styles.groupStart}>
@@ -284,21 +295,27 @@ export function HomeScreen() {
   const topThreeSection = <View style={styles.groupStart}>
     <View style={styles.sectionHead}><SectionTitle title="지금 눈여겨볼 TOP 3" action="전체보기" onAction={() => setTab('랭킹')} /></View>
     {topThreeStatus === 'loaded' && topThreeDramas.length > 0
-      ? <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="지금 눈여겨볼 TOP 3, 옆으로 넘겨 볼 수 있어요" contentContainerStyle={styles.rail}>{topThreeDramas.map((drama, index) => (
+      ? <View style={styles.rankGrid}>{topThreeDramas.slice(0, 3).map((drama, index) => (
         <Pressable key={drama.uuid} accessibilityRole="button" accessibilityLabel={`${index + 1}위 ${drama.title} 작품 소개`} style={styles.rankItem} onPress={() => openDetail(drama)}>
-          <AppText weight="extrabold" style={styles.rankNumber}>{index + 1}</AppText>
-          <View style={{ width: rankPosterWidth, gap: spacing.xs }}>
-            <View style={[styles.poster, { height: Math.round(rankPosterWidth * 1.5) }]}><ApiDramaImage imageUrl={drama.imageUrls.poster} title={drama.title} style={StyleSheet.absoluteFill} /></View>
-            <AppText weight="semibold" numberOfLines={1} style={styles.cardTitle}>{drama.title}</AppText>
+          <View style={styles.rankPoster}>
+            <ApiDramaImage imageUrl={drama.imageUrls.poster} title={drama.title} style={StyleSheet.absoluteFill} />
+            <LinearGradient pointerEvents="none" colors={['transparent', colors.mediaBack]} style={styles.rankScrim} />
+            {index === 0 ? <View testID="top-rank-accent" style={styles.rankAccent} /> : null}
+            <AppText weight="extrabold" style={styles.rankNumber}>{index + 1}</AppText>
           </View>
+          <AppText weight="semibold" numberOfLines={1} style={styles.cardTitle}>{drama.title}</AppText>
+          <AppText numberOfLines={1} style={styles.cardMeta}>{drama.genres[0]?.name ?? '장르 정보 없음'}{drama.freeEpisodeCount > 0 ? ` · ${drama.freeEpisodeCount}화 무료` : ''}</AppText>
         </Pressable>
-      ))}</ScrollView>
-      : <View style={styles.section}>{collectionState(topThreeStatus, 'TOP 3', '새로운 작품을 준비하고 있어요.')}</View>}
+      ))}
+        {/* 3편보다 적어도 칸 너비가 넓어지지 않도록 빈 칸을 채운다. */}
+        {Array.from({ length: Math.max(0, 3 - topThreeDramas.length) }, (_, index) => <View key={index} style={styles.rankItem} />)}
+      </View>
+      : <View style={styles.section}>{collectionState(topThreeStatus, 'TOP 3', '새로운 작품을 준비하고 있어요.', () => retryCollection('EDITORIAL_TOP_3'))}</View>}
   </View>;
 
   const peekStrip = <Pressable accessibilityRole="button" accessibilityLabel="빼꼼에서 넘겨보기, 미리보기로 다음 작품을 골라보세요." style={styles.peekStrip} onPress={() => router.push('/recommend')}>
     <View style={styles.flex}><AppText weight="bold" style={styles.peekTitle}>빼꼼에서 넘겨보기</AppText><AppText style={styles.peekCopy}>미리보기로 다음 작품을 골라보세요.</AppText></View>
-    <Peeka slot="strip" size={88} />
+    <Peeka slot="strip" size={56} />
   </Pressable>;
 
   const newest = catalog.slice(0, 5);
@@ -341,7 +358,7 @@ export function HomeScreen() {
 
   const ranks = topThreeStatus === 'loaded' && topThreeDramas.length > 0
     ? <ApiRankRows dramas={topThreeDramas} onPress={openDetail} />
-    : collectionState(topThreeStatus, 'TOP 3', '새로운 작품을 준비하고 있어요.');
+    : collectionState(topThreeStatus, 'TOP 3', '새로운 작품을 준비하고 있어요.', () => retryCollection('EDITORIAL_TOP_3'));
   const genreContent = genresStatus === 'error'
     ? <EmptyState title="장르를 불러오지 못했어요" description="잠시 후 다시 확인해 주세요." action="다시 시도" onAction={retryGenres} />
     : genres.length === 0
@@ -401,6 +418,7 @@ const useStyles = createThemedStyles((colors) => ({
   heroTitleButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, alignSelf: 'flex-start' },
   heroTitle: { ...textSizes.heading24, color: colors.onMedia }, heroDescription: { ...textSizes.label14, color: colors.onMediaMuted },
   heroActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs }, heroButton: { alignSelf: 'flex-start' },
+  // 저장·넘김 버튼은 보이는 크기 40에 hitSlop 2를 더해 누르는 영역 44를 지킨다.
   saveButton: { width: 40, height: 40, borderRadius: radius.md, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.mediaLineStrong, backgroundColor: colors.mediaFill, alignItems: 'center', justifyContent: 'center' },
   saveButtonActive: { borderColor: colors.onMedia }, disabled: { opacity: 0.45 },
   heroPagination: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
@@ -414,8 +432,14 @@ const useStyles = createThemedStyles((colors) => ({
   poster: { overflow: 'hidden', borderRadius: radius.sm, borderCurve: 'continuous', backgroundColor: colors.elevated },
   wideThumb: { aspectRatio: 16 / 9, overflow: 'hidden', borderRadius: radius.sm, borderCurve: 'continuous', backgroundColor: colors.elevated },
   cardTitle: { ...textSizes.label14 }, cardMeta: { ...textSizes.caption12, color: colors.muted },
-  rankItem: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xxs },
-  rankNumber: { fontSize: 96, lineHeight: 104, letterSpacing: -4, color: colors.rank },
+  rankGrid: { flexDirection: 'row', gap: spacing.xs, paddingHorizontal: spacing.md },
+  // 넓은 화면에서도 포스터가 지나치게 커지지 않도록 칸 너비를 제한한다.
+  rankItem: { flex: 1, minWidth: 0, maxWidth: 200, gap: spacing.xxs },
+  rankPoster: { aspectRatio: 2 / 3, marginBottom: spacing.xxs, overflow: 'hidden', borderRadius: radius.sm, borderCurve: 'continuous', backgroundColor: colors.elevated },
+  rankScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '45%' },
+  rankAccent: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: colors.accent },
+  // 그림자 없이 스크림 대비로 읽히게 하고, 숫자 아래 여백만큼 내려 모서리에 붙인다.
+  rankNumber: { position: 'absolute', left: spacing.xs, bottom: -spacing.xxs, fontSize: 46, lineHeight: 46, letterSpacing: -1, color: colors.onMedia },
   rankRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
   rankRowNumber: { width: 28, fontSize: 24, lineHeight: 36, color: colors.rank, textAlign: 'center' },
   listRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', paddingVertical: spacing.xs },

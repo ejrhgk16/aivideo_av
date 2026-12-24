@@ -11,11 +11,15 @@ export function resumePoint(content: DramaContent): ResumePoint | null {
     .sort((first, second) => Date.parse(second.watchProgress!.lastPlayedAt) - Date.parse(first.watchProgress!.lastPlayedAt))[0];
   if (!watched) {
     const first = episodes[0];
+    if (!first.videoUuid) return null;
     return { episode: first, label: first.pricePoints === 0 ? `${first.episodeNumber}화 무료로 보기` : `${first.episodeNumber}화 보기` };
   }
-  if (!watched.watchProgress!.isCompleted) return { episode: watched, label: `${watched.episodeNumber}화 이어보기` };
-  const next = episodes[episodes.indexOf(watched) + 1];
-  return next ? { episode: next, label: `${next.episodeNumber}화 보기` } : { episode: watched, label: `${watched.episodeNumber}화 다시 보기` };
+  const completed = watched.watchProgress!.isCompleted;
+  const next = completed ? episodes[episodes.indexOf(watched) + 1] : undefined;
+  const episode = next ?? watched;
+  if (!episode.videoUuid) return null;
+  const action = next ? '보기' : completed ? '다시 보기' : '이어보기';
+  return { episode, label: `${episode.episodeNumber}화 ${action}` };
 }
 
 /** 주 버튼 문구. 작품 상세를 불러오는 동안은 목록의 무료 회차 수로 짐작하고, 회차를 정할 수 없으면 작품 소개로 보낸다. */

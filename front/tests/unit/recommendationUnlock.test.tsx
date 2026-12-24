@@ -51,7 +51,7 @@ const lockedDrama: HomeCollectionDrama = {
 const content = (isUnlocked: boolean): DramaContent => ({
   uuid: lockedDrama.uuid, slug: 'locked', title: lockedDrama.title, shortDescription: '', synopsis: '', productionCompany: null,
   genres: [], imageUrls: lockedDrama.imageUrls, previewVideos: lockedDrama.previewVideos,
-  episodes: [{ uuid: 'ep-1', episodeNumber: 1, title: null, synopsis: null, durationMs: 60_000, videoUuid: null, isSaved: false, pricePoints: 10, isUnlocked, image: null, watchProgress: null }],
+  episodes: [{ uuid: 'ep-1', episodeNumber: 1, title: null, synopsis: null, durationMs: 60_000, videoUuid: 'video-1', isSaved: false, pricePoints: 10, isUnlocked, image: null, watchProgress: null }],
 });
 
 function EpisodeTarget() {

@@ -156,7 +156,7 @@
   height: 8px;
   border-radius: 50%;
   background: var(--chart-drop);
-  box-shadow: 0 0 0 2px var(--surface);
+  box-shadow: 0 0 0 2px var(--card);
   transform: translate(-50%, 50%);
 }
 
@@ -177,7 +177,7 @@
 .track {
   height: 8px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--chart-line) 16%, var(--surface));
+  background: color-mix(in srgb, var(--chart-line) 16%, var(--card));
   overflow: hidden;
 }
 

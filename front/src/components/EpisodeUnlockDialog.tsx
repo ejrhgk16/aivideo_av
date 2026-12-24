@@ -280,7 +280,7 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
           <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="닫기" onPress={close}>
             <Icon name="x" size={20} color={colors.muted} />
           </Pressable>
-          <Peeka slot={display.canOpen ? 'loading' : 'locked'} size={88} />
+          <Peeka slot={display.canOpen ? 'loading' : 'locked'} size={60} />
           <View style={styles.heading}>
             <AppText weight="bold" accessibilityRole="header" style={styles.title}>{display.title}</AppText>
             <AppText style={styles.subtitle}>{display.subtitle}</AppText>
@@ -296,7 +296,7 @@ export function EpisodeUnlockDialog({ episode, dramaTitle, onClose, onCharge, on
             </View>
             {display.amountAfter !== null ? <View style={[styles.summaryRow, styles.summaryTotal]}>
               <AppText style={styles.summaryLabel}>사용 후 잔액</AppText>
-              <AppText weight="bold" style={styles.summaryValue}>{display.amountAfter}</AppText>
+              <AppText weight="bold" style={[styles.summaryValue, styles.summaryTotalValue]}>{display.amountAfter}</AppText>
             </View> : null}
           </View>
           {display.shortage ? <AppText weight="bold" accessibilityLiveRegion="polite" style={styles.shortage}>{display.shortage}</AppText> : null}
@@ -327,7 +327,9 @@ const useStyles = createThemedStyles((colors) => ({
   summaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   summaryTotal: { paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
   summaryLabel: { color: colors.muted, ...textSizes.label14 },
-  summaryValue: { color: colors.text, ...textSizes.label14 },
+  summaryValue: { color: colors.text, ...textSizes.label14, fontVariant: ['tabular-nums'] },
+  // 계산 결과인 사용 후 잔액은 한 단계 크게 보여 다른 두 줄과 구분한다.
+  summaryTotalValue: textSizes.body16,
   shortage: { color: colors.text, textAlign: 'center', ...textSizes.label14 },
   guide: { width: '100%', padding: spacing.sm, backgroundColor: colors.surface, borderRadius: radius.md },
   guideText: { color: colors.text, textAlign: 'center', ...textSizes.label14 },

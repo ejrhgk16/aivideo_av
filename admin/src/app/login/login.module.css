@@ -1,4 +1,4 @@
-/* Centered sign-in card outside the admin shell (AdminLoginScreen in the front prototype). */
+/* Centered sign-in card outside the admin shell: white page, bordered white card, purple primary button. */
 
 .screen {
   display: flex;
@@ -16,8 +16,8 @@
   max-width: 400px;
   padding: 28px;
   border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface);
+  border-radius: 12px;
+  background: var(--card);
 }
 
 .brand {

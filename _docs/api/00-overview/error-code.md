@@ -32,6 +32,8 @@
 | `AUTH_ACCOUNT_UNAVAILABLE` | 이용이 제한된 계정이에요. |
 | `USER_INVALID_ONBOARDING_INPUT` | 입력한 정보를 확인해 주세요. |
 | `USER_ONBOARDING_ALREADY_COMPLETED` | 이미 첫 이용 설정을 마쳤어요. |
+| `ONBOARDING_REQUIRED` (403) | 먼저 첫 이용 설정을 마쳐 주세요. |
+| `GUARDIAN_CONSENT_REQUIRED` (403) | 보호자 동의가 필요해요. |
 | `EPISODE_ACCESS_DENIED` | 이 회차를 이용할 권한이 없습니다. |
 | `POINT_INSUFFICIENT_BALANCE` | 보유 포인트가 부족합니다. |
 | `POINT_USER_NOT_FOUND` | 사용자 정보를 찾을 수 없습니다. |

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Icon } from "@/components/Icon";
-import { Field, Panel } from "@/components/ui";
+import { Field, Panel, PeekaMascot } from "@/components/ui";
 import ui from "@/components/ui.module.css";
 import { forgetPlan, rememberPlan, takeExpiredPlans } from "@/lib/pendingUploads";
 import type { UploadOptions } from "@/lib/upload";
@@ -54,15 +54,27 @@ const fileMeta = (file: File | null): FileMeta | null => (file ? { name: file.na
 const imageAccept = `${UPLOAD_FILE_RULES.image.extension},${UPLOAD_FILE_RULES.image.contentType}`;
 const videoAccept = `${UPLOAD_FILE_RULES.video.extension},${UPLOAD_FILE_RULES.video.contentType}`;
 
-/** PUTs the file straight to S3. XMLHttpRequest rather than fetch, because fetch reports no upload progress. */
-function putFile(url: string, file: File, contentType: string, onProgress: (loaded: number) => void) {
+/**
+ * PUTs the file straight to S3. XMLHttpRequest rather than fetch, because fetch reports no upload progress. Aborting
+ * the signal stops the transfer; the object is then simply missing and a retry sends this file again.
+ */
+function putFile(url: string, file: File, contentType: string, signal: AbortSignal, onProgress: (loaded: number) => void) {
   return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
     const request = new XMLHttpRequest();
+    const abort = () => request.abort();
+    const settle = (finish: () => void) => {
+      signal.removeEventListener("abort", abort);
+      finish();
+    };
     request.open("PUT", url);
     request.setRequestHeader("Content-Type", contentType);
-    request.upload.onprogress = (event) => onProgress(event.loaded);
-    request.onload = () => (request.status >= 200 && request.status < 300 ? resolve() : reject(new Error(`PUT ${request.status}`)));
-    request.onerror = () => reject(new Error("PUT failed"));
+    request.upload.onprogress = (event) => onProgress(Math.min(event.loaded, file.size));
+    request.onload = () =>
+      settle(() => (request.status >= 200 && request.status < 300 ? resolve() : reject(new Error(`PUT ${request.status}`))));
+    request.onerror = () => settle(() => reject(new Error("PUT failed")));
+    request.onabort = () => settle(() => reject(signal.reason));
+    signal.addEventListener("abort", abort);
     request.send(file);
   });
 }
@@ -165,13 +177,32 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   // Server errors describe the input that was sent, so they stop showing once a field changes.
   const [sentInput, setSentInput] = useState<string | null>(null);
+  // The file being sent now, with its own percent next to the overall one on the button.
+  const [fileProgress, setFileProgress] = useState<{ field: UploadFileField; index: number; count: number; percent: number } | null>(
+    null,
+  );
   const latestVideo = useRef<File | null>(null);
   const plan = useRef<Plan | null>(null);
+  // The running submit's cancel switch.
+  const cancel = useRef<AbortController | null>(null);
+  const busy = phase !== "idle";
 
   // Objects of a plan this browser made earlier are removed once it expires; until then a retry can still use them.
   useEffect(() => {
     for (const { token } of takeExpiredPlans(window.localStorage, Date.now())) void abortUpload(token);
   }, []);
+
+  // Closing or reloading the tab mid-upload asks first. Leaving the screen stops the transfer.
+  useEffect(() => {
+    if (!busy) return;
+    const running = cancel;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      running.current?.abort();
+    };
+  }, [busy]);
 
   const project = mode === "existing" ? options.projects.find((item) => item.uuid === projectUuid) : undefined;
   const takenNumbers = project?.episodeNumbers ?? [];
@@ -217,6 +248,10 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
     if (Object.keys(validateUpload(input, takenNumbers, now)).length) return;
     setSentInput(JSON.stringify(input));
     setState({});
+    const controller = new AbortController();
+    cancel.current = controller;
+    // Server actions cannot be stopped midway, so a cancel pressed during one takes effect right after it returns.
+    const stopIfCancelled = () => controller.signal.throwIfAborted();
     try {
       let current = plan.current;
       if (!current || current.input !== JSON.stringify(input) || current.exp <= now.getTime()) {
@@ -230,6 +265,7 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
         plan.current = current;
         rememberPlan(window.localStorage, { token: current.token, exp: current.exp });
       }
+      stopIfCancelled();
       const uploading = current;
       setPhase("uploading");
       const files: Record<UploadFileField, File | null> = { poster: form.poster, video: form.video, cover: form.cover };
@@ -238,12 +274,21 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
         (sum, upload) => sum + (uploading.uploaded.includes(upload.field) ? (files[upload.field]?.size ?? 0) : 0),
         0,
       );
-      for (const upload of uploading.uploads) {
+      for (const [index, upload] of uploading.uploads.entries()) {
         const file = files[upload.field];
         if (!file) throw new Error(`Missing ${upload.field}`);
         if (uploading.uploaded.includes(upload.field)) continue;
+        const showFile = (loaded: number) =>
+          setFileProgress({
+            field: upload.field,
+            index: index + 1,
+            count: uploading.uploads.length,
+            percent: file.size ? Math.floor((loaded / file.size) * 100) : 100,
+          });
+        showFile(0);
         // A URL is made for this one file right now, so it is still valid when the browser sends it.
         const issued = await createFileUploadUrl(uploading.token, upload.field);
+        stopIfCancelled();
         if (!issued.url) {
           if (uploading.exp <= Date.now()) {
             forgetPlan(window.localStorage, uploading.token);
@@ -252,12 +297,15 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
           setState({ message: issued.message ?? "업로드 준비가 만료됐어요. 다시 저장해 주세요." });
           return;
         }
-        await putFile(issued.url, file, upload.contentType, (loaded) =>
-          setProgress(Math.floor(((done + loaded) / total) * 100)),
-        );
+        await putFile(issued.url, file, upload.contentType, controller.signal, (loaded) => {
+          showFile(loaded);
+          setProgress(Math.floor(((done + loaded) / total) * 100));
+        });
         done += file.size;
         uploading.uploaded.push(upload.field);
       }
+      stopIfCancelled();
+      setFileProgress(null);
       setPhase("saving");
       setSavedSummary(`${episodeNumber}화 ${form.campaignTitle.trim()} · ${form.video?.name ?? ""}`);
       const result = await saveUpload(uploading.token);
@@ -267,12 +315,18 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
       }
       setState(result);
     } catch (error) {
-      console.error(error);
       // The files that reached S3 stay, so the next press continues from them instead of starting over.
-      setState({ message: "파일을 올리지 못했어요. 네트워크를 확인하고 다시 저장해 주세요. 이미 올라간 파일은 다시 올리지 않아요." });
+      if (controller.signal.aborted) {
+        setState({ message: "업로드를 취소했어요. 다시 저장하면 이미 올라간 파일은 건너뛰고 이어서 올려요." });
+      } else {
+        console.error(error);
+        setState({ message: "파일을 올리지 못했어요. 네트워크를 확인하고 다시 저장해 주세요. 이미 올라간 파일은 다시 올리지 않아요." });
+      }
     } finally {
+      cancel.current = null;
       setPhase("idle");
       setProgress(0);
+      setFileProgress(null);
     }
   }
 
@@ -307,178 +361,193 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
   }
 
   return (
-    <form onSubmit={submit} noValidate className={styles.form}>
-      <p className={ui.muted}>* 표시는 필수 항목이에요.</p>
-      <div role="radiogroup" aria-label="업로드 유형" className={ui.row}>
-        <Choice name="mode" value="new" label="새 프로젝트" checked={mode === "new"} onChange={() => setMode("new")} />
-        <Choice
-          name="mode"
-          value="existing"
-          label="기존 프로젝트에 캠페인 추가"
-          checked={mode === "existing"}
-          onChange={() => setMode("existing")}
-        />
-      </div>
+    <form onSubmit={submit} noValidate aria-busy={busy} className={styles.form}>
+      {/* Disabled as a whole while sending, so the files and values being uploaded cannot change underneath it. */}
+      <fieldset disabled={busy} className={styles.fields}>
+        <p className={ui.muted}>* 표시는 필수 항목이에요.</p>
+        <div role="radiogroup" aria-label="업로드 유형" className={ui.row}>
+          <Choice name="mode" value="new" label="새 프로젝트" checked={mode === "new"} onChange={() => setMode("new")} />
+          <Choice
+            name="mode"
+            value="existing"
+            label="기존 프로젝트에 캠페인 추가"
+            checked={mode === "existing"}
+            onChange={() => setMode("existing")}
+          />
+        </div>
 
-      <Panel title="프로젝트">
-        {mode === "new" ? (
-          <>
-            <Field label="제목" htmlFor="projectTitle" required error={errors.projectTitle}>
-              <input
-                id="projectTitle"
-                name="projectTitle"
+        <Panel title="프로젝트">
+          {mode === "new" ? (
+            <>
+              <Field label="제목" htmlFor="projectTitle" required error={errors.projectTitle}>
+                <input
+                  id="projectTitle"
+                  name="projectTitle"
+                  required
+                  value={form.projectTitle}
+                  onChange={(event) => update({ projectTitle: event.target.value })}
+                  placeholder="예: 마지막 신호"
+                  className={ui.input}
+                />
+              </Field>
+              <Field label="제작사" htmlFor="companyUuid" required error={errors.company}>
+                <select
+                  id="companyUuid"
+                  name="companyUuid"
+                  required
+                  value={form.companyUuid}
+                  onChange={(event) => update({ companyUuid: event.target.value })}
+                  className={ui.input}
+                >
+                  <option value="">제작사 선택</option>
+                  {options.companies.map((company) => (
+                    <option key={company.uuid} value={company.uuid}>{company.name}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="장르" required error={errors.genre}>
+                <div role="radiogroup" aria-label="장르" aria-required="true" className={ui.row}>
+                  {options.genres.map((genre) => (
+                    <Choice
+                      key={genre.id}
+                      name="genreId"
+                      value={String(genre.id)}
+                      label={genre.name}
+                      checked={form.genreId === String(genre.id)}
+                      onChange={() => update({ genreId: String(genre.id) })}
+                    />
+                  ))}
+                </div>
+              </Field>
+              <Field label="소개" htmlFor="description" error={errors.description}>
+                <textarea
+                  id="description"
+                  name="description"
+                  value={form.description}
+                  onChange={(event) => update({ description: event.target.value })}
+                  className={ui.input}
+                />
+              </Field>
+              <FileField
+                id="poster"
+                label="포스터 이미지"
+                accept={imageAccept}
                 required
-                value={form.projectTitle}
-                onChange={(event) => update({ projectTitle: event.target.value })}
-                placeholder="예: 마지막 신호"
-                className={ui.input}
+                error={errors.poster}
+                hint="WebP · 10MB 이하"
+                file={form.poster}
+                onPick={(file) => update({ poster: file })}
               />
-            </Field>
-            <Field label="제작사" htmlFor="companyUuid" required error={errors.company}>
+            </>
+          ) : (
+            <Field label="프로젝트" htmlFor="projectUuid" required error={errors.project}>
               <select
-                id="companyUuid"
-                name="companyUuid"
+                id="projectUuid"
+                name="projectUuid"
                 required
-                value={form.companyUuid}
-                onChange={(event) => update({ companyUuid: event.target.value })}
+                value={projectUuid}
+                onChange={(event) => {
+                  setProjectUuid(event.target.value);
+                  update({ episodeNumber: null });
+                }}
                 className={ui.input}
               >
-                <option value="">제작사 선택</option>
-                {options.companies.map((company) => (
-                  <option key={company.uuid} value={company.uuid}>{company.name}</option>
+                <option value="">프로젝트 선택</option>
+                {options.projects.map((item) => (
+                  <option key={item.uuid} value={item.uuid}>{item.title}</option>
                 ))}
               </select>
             </Field>
-            <Field label="장르" required error={errors.genre}>
-              <div role="radiogroup" aria-label="장르" aria-required="true" className={ui.row}>
-                {options.genres.map((genre) => (
-                  <Choice
-                    key={genre.id}
-                    name="genreId"
-                    value={String(genre.id)}
-                    label={genre.name}
-                    checked={form.genreId === String(genre.id)}
-                    onChange={() => update({ genreId: String(genre.id) })}
-                  />
-                ))}
-              </div>
-            </Field>
-            <Field label="소개" htmlFor="description" error={errors.description}>
-              <textarea
-                id="description"
-                name="description"
-                value={form.description}
-                onChange={(event) => update({ description: event.target.value })}
-                className={ui.input}
-              />
-            </Field>
-            <FileField
-              id="poster"
-              label="포스터 이미지"
-              accept={imageAccept}
-              required
-              error={errors.poster}
-              hint="WebP · 10MB 이하"
-              file={form.poster}
-              onPick={(file) => update({ poster: file })}
-            />
-          </>
-        ) : (
-          <Field label="프로젝트" htmlFor="projectUuid" required error={errors.project}>
-            <select
-              id="projectUuid"
-              name="projectUuid"
-              required
-              value={projectUuid}
-              onChange={(event) => {
-                setProjectUuid(event.target.value);
-                update({ episodeNumber: null });
-              }}
-              className={ui.input}
-            >
-              <option value="">프로젝트 선택</option>
-              {options.projects.map((item) => (
-                <option key={item.uuid} value={item.uuid}>{item.title}</option>
-              ))}
-            </select>
-          </Field>
-        )}
-      </Panel>
+          )}
+        </Panel>
 
-      <Panel title="캠페인">
-        <Field label="회차 번호" htmlFor="episodeNumber" required error={errors.episodeNumber}>
-          <input
-            id="episodeNumber"
-            name="episodeNumber"
-            inputMode="numeric"
+        <Panel title="캠페인">
+          <Field label="회차 번호" htmlFor="episodeNumber" required error={errors.episodeNumber}>
+            <input
+              id="episodeNumber"
+              name="episodeNumber"
+              inputMode="numeric"
+              required
+              value={episodeNumber}
+              onChange={(event) => update({ episodeNumber: event.target.value })}
+              className={ui.input}
+            />
+          </Field>
+          <Field label="캠페인 제목" htmlFor="campaignTitle" required error={errors.campaignTitle}>
+            <input
+              id="campaignTitle"
+              name="campaignTitle"
+              required
+              value={form.campaignTitle}
+              onChange={(event) => update({ campaignTitle: event.target.value })}
+              className={ui.input}
+            />
+          </Field>
+          <FileField
+            id="video"
+            label="영상 파일"
+            accept={videoAccept}
             required
-            value={episodeNumber}
-            onChange={(event) => update({ episodeNumber: event.target.value })}
-            className={ui.input}
+            error={errors.video}
+            hint="MP4 · 500MB 이하"
+            file={form.video}
+            onPick={pickVideo}
           />
-        </Field>
-        <Field label="캠페인 제목" htmlFor="campaignTitle" required error={errors.campaignTitle}>
-          <input
-            id="campaignTitle"
-            name="campaignTitle"
+          <FileField
+            id="cover"
+            label="표지 이미지"
+            accept={imageAccept}
+            error={errors.cover}
+            hint="WebP · 10MB 이하"
+            file={form.cover}
+            onPick={(file) => update({ cover: file })}
+          />
+          <Field label="가격 포인트" htmlFor="price" required error={errors.price} hint="0이면 무료 회차예요.">
+            <input
+              id="price"
+              name="price"
+              inputMode="numeric"
+              required
+              value={form.price}
+              onChange={(event) => update({ price: event.target.value })}
+              className={ui.input}
+            />
+          </Field>
+          <Field
+            label="공개 예정 일시"
+            htmlFor="releaseAt"
             required
-            value={form.campaignTitle}
-            onChange={(event) => update({ campaignTitle: event.target.value })}
-            className={ui.input}
-          />
-        </Field>
-        <FileField
-          id="video"
-          label="영상 파일"
-          accept={videoAccept}
-          required
-          error={errors.video}
-          hint="MP4 · 500MB 이하"
-          file={form.video}
-          onPick={pickVideo}
-        />
-        <FileField
-          id="cover"
-          label="표지 이미지"
-          accept={imageAccept}
-          error={errors.cover}
-          hint="WebP · 10MB 이하"
-          file={form.cover}
-          onPick={(file) => update({ cover: file })}
-        />
-        <Field label="가격 포인트" htmlFor="price" required error={errors.price} hint="0이면 무료 회차예요.">
-          <input
-            id="price"
-            name="price"
-            inputMode="numeric"
-            required
-            value={form.price}
-            onChange={(event) => update({ price: event.target.value })}
-            className={ui.input}
-          />
-        </Field>
-        <Field
-          label="공개 예정 일시"
-          htmlFor="releaseAt"
-          required
-          error={errors.releaseAt}
-          hint="YYYY-MM-DD HH:mm (KST)"
-        >
-          <input
-            id="releaseAt"
-            name="releaseAt"
-            required
-            autoComplete="off"
-            value={form.releaseAt}
-            onChange={(event) => update({ releaseAt: event.target.value })}
-            placeholder={releasePlaceholder}
-            className={ui.input}
-          />
-        </Field>
-      </Panel>
+            error={errors.releaseAt}
+            hint="YYYY-MM-DD HH:mm (KST)"
+          >
+            <input
+              id="releaseAt"
+              name="releaseAt"
+              required
+              autoComplete="off"
+              value={form.releaseAt}
+              onChange={(event) => update({ releaseAt: event.target.value })}
+              placeholder={releasePlaceholder}
+              className={ui.input}
+            />
+          </Field>
+        </Panel>
+      </fieldset>
+
+      {fileProgress ? (
+        <div className={`${ui.notice} ${ui.withPeeka}`}>
+          <PeekaMascot slot="loading" size={56} />
+          <div className={styles.fileProgress}>
+            <label htmlFor="upload-file-progress" className={ui.small}>
+              {`${fileProgress.index}/${fileProgress.count} ${UPLOAD_FIELD_LABELS[fileProgress.field]} ${fileProgress.percent}%`}
+            </label>
+            <progress id="upload-file-progress" max={100} value={fileProgress.percent} className={styles.progressBar} />
+          </div>
+        </div>
+      ) : null}
 
       <div className={ui.row}>
-        <button type="submit" disabled={phase !== "idle"} className={ui.button}>
+        <button type="submit" disabled={busy} className={ui.button}>
           {phase === "preparing"
             ? "준비하는 중…"
             : phase === "uploading"
@@ -487,6 +556,12 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
                 ? "저장하는 중…"
                 : "저장하기"}
         </button>
+        {/* Saving writes the rows on the server in one go, so it cannot be cancelled. */}
+        {phase === "preparing" || phase === "uploading" ? (
+          <button type="button" className={`${ui.button} ${ui.buttonSecondary}`} onClick={() => cancel.current?.abort()}>
+            업로드 취소
+          </button>
+        ) : null}
         <p aria-live="polite" className={styles.errorSummary}>
           {errorKeys.length
             ? `확인이 필요한 항목 ${errorKeys.length}개: ${errorKeys.map((key) => UPLOAD_FIELD_LABELS[key]).join(", ")}`

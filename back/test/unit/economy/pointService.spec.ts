@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DataSource, EntityManager } from 'typeorm';
-import { Drama, Episode } from '../../../src/content/entities/index.js';
+import { ContentVideo, Drama, Episode } from '../../../src/content/entities/index.js';
 import { User } from '../../../src/identity/entities/index.js';
 import { EpisodeEntitlement, PointTransaction, Wallet } from '../../../src/economy/entities/index.js';
 import { PointService } from '../../../src/economy/pointService.js';
@@ -9,6 +9,7 @@ import {
   InsufficientPointsException,
   OnboardingRequiredException,
   PointEpisodeNotFoundException,
+  PointWalletNotFoundException,
 } from '../../../src/common/error/error.customExceptions.js';
 
 const userUuid = '00000010-0000-4000-8000-000000000001';
@@ -21,6 +22,7 @@ function createFixture() {
       id: 7, uuid: userUuid, accountType: 'MEMBER', birthDate: '2000-01-01',
       onboardingCompletedAt: new Date('2026-12-01T00:00:00.000Z'), guardianConsentStatus: 'NONE',
     } as Record<string, unknown>,
+    hasWallet: true,
     wallet: { userId: 7, availablePoints: 100 },
     episode: {
       id: 11,
@@ -37,13 +39,20 @@ function createFixture() {
     } | null,
     dramaStatus: 'PUBLISHED',
     dramaPublishedAt: new Date('2026-01-01T00:00:00.000Z') as Date | null,
+    videos: [
+      { contentType: 'EPISODE', contentId: 11, kind: 'FULL' },
+      { contentType: 'EPISODE', contentId: 12, kind: 'FULL' },
+    ],
     pointTransactions: [] as Array<Record<string, unknown>>,
     entitlements: [] as Array<Record<string, unknown>>,
     walletLock: false,
     episodeLock: false,
+    videoLock: false,
     isolation: [] as string[],
     failEntitlementInsert: false,
   };
+  // Keep attempted writes visible even when the transaction restores its snapshot.
+  const writeAttempts: string[] = [];
   let transactionQueue = Promise.resolve();
   const manager = {
     getRepository(entity: Function) {
@@ -54,9 +63,10 @@ function createFixture() {
         return {
           findOne: async (options: { lock: { mode: string } }) => {
             state.walletLock = options.lock.mode === 'pessimistic_write';
-            return state.wallet;
+            return state.hasWallet ? state.wallet : null;
           },
           update: async (_where: unknown, values: { availablePoints: number }) => {
+            writeAttempts.push('wallet');
             state.wallet.availablePoints = values.availablePoints;
           },
         };
@@ -65,6 +75,7 @@ function createFixture() {
         return {
           create: (row: Record<string, unknown>) => ({ ...row }),
           save: async (row: Record<string, unknown>) => {
+            writeAttempts.push('transaction');
             const saved = { ...row, id: state.pointTransactions.length + 1 };
             state.pointTransactions.push(saved);
             return saved;
@@ -102,6 +113,25 @@ function createFixture() {
         return { createQueryBuilder: () => builder };
       }
       if (entity === Drama) return {};
+      if (entity === ContentVideo) {
+        let filter: Pick<ContentVideo, 'contentType' | 'contentId' | 'kind'>;
+        const builder = {
+          select: () => builder,
+          where: (where: typeof filter) => {
+            filter = where;
+            return builder;
+          },
+          setLock: (mode: string) => {
+            state.videoLock = mode === 'pessimistic_read';
+            return builder;
+          },
+          limit: () => builder,
+          getOne: async () => state.videos.find((video) =>
+            video.contentType === filter.contentType && video.contentId === filter.contentId && video.kind === filter.kind,
+          ) ?? null,
+        };
+        return { createQueryBuilder: () => builder };
+      }
       if (entity === EpisodeEntitlement) {
         return {
           findOneBy: async (where: { userId: number; episodeId: number }) =>
@@ -109,6 +139,7 @@ function createFixture() {
               row.userId === where.userId && row.episodeId === where.episodeId,
             ) ?? null,
           insert: async (row: Record<string, unknown>) => {
+            writeAttempts.push('entitlement');
             if (state.failEntitlementInsert) throw new Error('entitlement insert failed');
             state.entitlements.push({ ...row });
           },
@@ -133,7 +164,7 @@ function createFixture() {
       return run;
     },
   } as unknown as DataSource;
-  return { service: new PointService(dataSource), state };
+  return { service: new PointService(dataSource), state, writeAttempts };
 }
 
 describe('PointService', () => {
@@ -161,6 +192,7 @@ describe('PointService', () => {
     expect(state.wallet.availablePoints).toBe(65);
     expect(state.walletLock).toBe(true);
     expect(state.episodeLock).toBe(true);
+    expect(state.videoLock).toBe(true);
     expect(state.isolation).toEqual(['READ COMMITTED']);
   });
 
@@ -168,7 +200,8 @@ describe('PointService', () => {
     const { service, state } = createFixture();
     state.wallet.availablePoints = 35;
     const first = await service.purchaseSingle(userUuid, episodeUuid);
-    state.episode.pricePoints = 90;
+    state.episode!.pricePoints = 90;
+    state.videos = [];
     const retry = await service.purchaseSingle(userUuid, episodeUuid);
 
     expect(first.availablePoints).toBe(0);
@@ -184,7 +217,8 @@ describe('PointService', () => {
 
   it('does not create a ledger or entitlement for a free episode', async () => {
     const { service, state } = createFixture();
-    state.episode.pricePoints = 0;
+    state.episode!.pricePoints = 0;
+    state.videos = [];
     expect(await service.purchaseSingle(userUuid, episodeUuid)).toEqual({
       episodeUuid,
       entitlementUuid: null,
@@ -193,6 +227,67 @@ describe('PointService', () => {
     });
     expect(state.pointTransactions).toHaveLength(0);
     expect(state.entitlements).toHaveLength(0);
+  });
+
+  it.each([
+    { kind: 'free', pricePoints: 0, entitlementUuid: null },
+    { kind: 'already owned', pricePoints: 35, entitlementUuid: '00000030-0000-4000-8000-000000000001' },
+  ])('returns a zero balance without a wallet for a $kind episode', async ({ pricePoints, entitlementUuid }) => {
+    const { service, state, writeAttempts } = createFixture();
+    state.hasWallet = false;
+    state.episode!.pricePoints = pricePoints;
+    if (entitlementUuid) {
+      state.entitlements.push({ uuid: entitlementUuid, userId: 7, episodeId: 11 });
+    }
+
+    await expect(service.purchaseSingle(userUuid, episodeUuid)).resolves.toEqual({
+      episodeUuid, entitlementUuid, chargedPoints: 0, availablePoints: 0,
+    });
+    expect(writeAttempts).toEqual([]);
+  });
+
+  it('still requires a wallet for a new paid purchase', async () => {
+    const { service, state, writeAttempts } = createFixture();
+    state.hasWallet = false;
+    await expect(service.purchaseSingle(userUuid, episodeUuid)).rejects.toBeInstanceOf(PointWalletNotFoundException);
+    expect(writeAttempts).toEqual([]);
+  });
+
+  it('returns 404 without charging or unlocking when the paid episode has no FULL video', async () => {
+    const { service, state, writeAttempts } = createFixture();
+    state.videos = [
+      { contentType: 'EPISODE', contentId: 11, kind: 'PREVIEW' },
+      { contentType: 'DRAMA', contentId: 11, kind: 'FULL' },
+      { contentType: 'EPISODE', contentId: 12, kind: 'FULL' },
+    ];
+
+    await expect(service.purchaseSingle(userUuid, episodeUuid)).rejects.toBeInstanceOf(PointEpisodeNotFoundException);
+    expect(writeAttempts).toEqual([]);
+    expect(state.wallet.availablePoints).toBe(100);
+    expect(state.pointTransactions).toHaveLength(0);
+    expect(state.entitlements).toHaveLength(0);
+  });
+
+  it('rejects duplicate purchases before any writes and charges once after the FULL video is added', async () => {
+    const { service, state, writeAttempts } = createFixture();
+    state.videos = [];
+    const purchase = () => service.purchaseSingle(userUuid, episodeUuid);
+
+    await Promise.all([purchase(), purchase()].map(request => expect(request).rejects.toMatchObject({
+      statusCode: 404,
+      errorCode: 'POINT_EPISODE_NOT_FOUND',
+      errorName: 'PointEpisodeNotFound',
+    })));
+    expect(writeAttempts).toEqual([]);
+
+    state.videos.push({ contentType: 'EPISODE', contentId: 11, kind: 'FULL' });
+    const results = await Promise.all([purchase(), purchase()]);
+    expect(writeAttempts.sort()).toEqual(['entitlement', 'transaction', 'wallet']);
+    expect(results.map(result => result.chargedPoints).sort()).toEqual([0, 35]);
+    expect(results[0].entitlementUuid).toBe(results[1].entitlementUuid);
+    expect(state.wallet.availablePoints).toBe(65);
+    expect(state.pointTransactions).toHaveLength(1);
+    expect(state.entitlements).toHaveLength(1);
   });
 
   it('returns 404 for an unavailable episode and makes no writes', async () => {
@@ -232,6 +327,7 @@ describe('PointService', () => {
     insufficient.state.wallet.availablePoints = 34;
     await expect(insufficient.service.purchaseSingle(userUuid, episodeUuid))
       .rejects.toBeInstanceOf(InsufficientPointsException);
+    expect(insufficient.writeAttempts).toEqual([]);
     expect(insufficient.state.pointTransactions).toHaveLength(0);
 
     const failed = createFixture();
@@ -278,6 +374,7 @@ describe('PointService', () => {
     it.each(['NONE', 'PENDING'])('refuses a paid episode for a minor whose consent is %s, without charging', async (status) => {
       const { service, state } = createFixture();
       state.user = { ...minor, guardianConsentStatus: status };
+      state.videos = [];
       await expect(service.purchaseSingle(userUuid, episodeUuid)).rejects.toBeInstanceOf(GuardianConsentRequiredException);
       expect(state.wallet.availablePoints).toBe(100);
       expect(state.pointTransactions).toHaveLength(0);
