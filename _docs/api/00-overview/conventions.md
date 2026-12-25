@@ -40,7 +40,7 @@
 - `WEB_CORS_ORIGINS`의 정확한 origin만 CORS 요청과 웹 인증에 허용한다. 미설정 시 `NODE_ENV=development`·`test`의 기본값은 `http://localhost:8081`, 그 밖의 환경(미지정 포함)은 빈 목록이다.
 - 허용된 Origin만 정확히 반사하고 credentials를 허용한다. OPTIONS 허용 헤더는 `content-type`, `authorization`, `x-auth-transport`다. 와일드카드·임의 Origin 반사는 사용하지 않는다. Origin 검증은 CSRF 방어의 일부로 endpoint에서도 수행한다.
 - 웹 Refresh 쿠키는 HttpOnly·SameSite=Lax·Path=/auth·host-only이며 14일 후 만료한다. Secure 속성은 `NODE_ENV=development`·`test`에서만 빠지고 그 밖의 환경(미지정 포함)에서는 켜지며 HTTPS를 전제로 한다. 서로 다른 사이트 간 쿠키는 보장하지 않는다.
-- 요청 수 제한을 넘으면 429와 `Retry-After`(초) 헤더를 준다. 로그인은 `AUTH_TOO_MANY_LOGIN_ATTEMPTS`, 분석 이벤트 수집은 공통 코드 `HTTP_TOO_MANY_REQUESTS`(`errorName` `TOO_MANY_REQUESTS`)다. IP 기준 제한은 Express `trust proxy`(`TRUST_PROXY`, [백엔드 README](../../../back/README.md#환경실행))로 정한 클라이언트 IP를 쓰며 IP를 저장하지 않는다. 카운터는 서버 인스턴스 메모리에 있다.
+- 요청 수 제한을 넘으면 429와 `Retry-After`(초) 헤더를 준다. 로그인은 `AUTH_TOO_MANY_LOGIN_ATTEMPTS`, 분석 이벤트 수집은 공통 코드 `HTTP_TOO_MANY_REQUESTS`(`errorName` `TOO_MANY_REQUESTS`)다. IP 기준 제한은 Express `trust proxy`(`TRUST_PROXY`, [백엔드 README](../../../back/README.md#환경실행))로 정한 클라이언트 IP를 쓰며 IP를 DB에 저장하지 않는다. 카운터는 서버 인스턴스 메모리에 있고, 로그인 시도 제한만 `REDIS_URL`이 있으면 Redis에서 집계 창 동안 센다.
 - 회차 재생은 공개 콘텐츠 조건과 유료 회차의 사용자별 entitlement를 확인한다. 프리뷰 재생은 공개 작품과 해당 작품 소유의 프리뷰 영상 여부만 확인하며 회차 entitlement와 무관하다.
 
 ## 실행 환경(`NODE_ENV`)

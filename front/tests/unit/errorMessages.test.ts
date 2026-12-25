@@ -1,5 +1,11 @@
 import { ApiError } from '../../src/common/http/api';
 import { getErrorMessage } from '../../src/common/http/errorMessages';
+import { RequestTimeoutError } from '../../src/common/http/requestTimeout';
+
+test('timeouts and guardian consent errors explain what the user can do', () => {
+  expect(getErrorMessage(new RequestTimeoutError())).toContain('다시 시도');
+  expect(getErrorMessage(new ApiError(403, 'GUARDIAN_CONSENT_REQUIRED'))).toBe('보호자 동의가 필요해요.');
+});
 
 test('known authentication, episode, and point error codes have Korean messages', () => {
   for (const code of [

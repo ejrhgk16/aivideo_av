@@ -1,4 +1,28 @@
 import { ApiError, createApiClient, SessionChangedError, type SessionState } from '../../src/common/http/api';
+import { REQUEST_TIMEOUT_MS, RequestTimeoutError } from '../../src/common/http/requestTimeout';
+
+test.each(['headers', 'body'])('a stalled response at %s times out without retrying the mutation', async (stage) => {
+  jest.useFakeTimers();
+  try {
+    let signal: AbortSignal | null | undefined;
+    const fetcher = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      signal = init?.signal;
+      if (stage === 'headers') return new Promise<Response>(() => {});
+      return { ok: true, status: 200, json: () => new Promise<unknown>(() => {}) } as Response;
+    });
+    const { session } = fakeSession();
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', session, fetcher });
+    const failure = expect(client.request('/purchase', { auth: 'required', method: 'POST' }))
+      .rejects.toBeInstanceOf(RequestTimeoutError);
+    await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+    await failure;
+    expect(signal?.aborted).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
 
 function response(status: number, body?: unknown): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;

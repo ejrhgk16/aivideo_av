@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { EpisodeAccessDeniedException, InvalidTokenException } from '../../../src/common/error/error.customExceptions.js';
 import { PublicCatalogController } from '../../../src/content/publicCatalogController.js';
 import { OptionalJwtAuthGuard } from '../../../src/identity/optionalJwtAuthGuard.js';
+import { RequestRateLimitGuard } from '../../../src/common/http/requestRateLimit.js';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PublicCatalogService } from '../../../src/content/publicCatalogService.js';
@@ -175,6 +176,35 @@ describe('PublicCatalogService publication boundaries', () => {
     expect(detail.episodes[0]).not.toHaveProperty('id');
   });
 
+  it('keeps the lowest display order cover for each episode and null for a missing cover', async () => {
+    const dramas = repository();
+    dramas.findOne.mockResolvedValue({ id: 7, status: 'PUBLISHED', publishedAt: new Date(0) });
+    const episodes = repository();
+    const query = episodes.createQueryBuilder();
+    query.getRawMany.mockResolvedValue([1, 2, 3].map(id => ({ id, progressVideoId: null })));
+    episodes.createQueryBuilder.mockReturnValue(query);
+    const images = repository();
+    const covers = [
+      { contentId: 1, displayOrder: 1, storageKey: 'first.webp' },
+      { contentId: 2, displayOrder: 2, storageKey: 'second.webp' },
+      { contentId: 1, displayOrder: 3, storageKey: 'alternate.webp' },
+    ];
+    images.findBy.mockResolvedValueOnce([]).mockResolvedValueOnce(covers);
+    images.find.mockResolvedValue(covers);
+    const service = new PublicCatalogService(
+      dramas as never, repository() as never, repository() as never, repository() as never,
+      images as never, repository() as never, episodes as never, repository() as never,
+      undefined, {} as never,
+    );
+
+    const detail = await service.getDrama('drama');
+    expect(detail.episodes.map(episode => episode.image)).toEqual(['first.webp', 'second.webp', null]);
+    expect(images.find).toHaveBeenCalledWith({
+      where: { contentType: 'EPISODE', kind: 'EPISODE_COVER', contentId: expect.anything() },
+      order: { displayOrder: 'ASC' },
+    });
+  });
+
   it('rejects a well-formed but unknown detail user', async () => {
     const dramas = repository();
     dramas.findOne.mockResolvedValue({
@@ -334,8 +364,9 @@ describe('PublicCatalogController optional identity', () => {
       .toEqual([OptionalJwtAuthGuard]);
     expect(Reflect.getMetadata(GUARDS_METADATA, PublicCatalogController.prototype.getEpisodePlayback))
       .toEqual([OptionalJwtAuthGuard]);
+    // The search rate limit runs after the optional JWT guard.
     expect(Reflect.getMetadata(GUARDS_METADATA, PublicCatalogController.prototype.listDramas))
-      .toEqual([OptionalJwtAuthGuard]);
+      .toEqual([OptionalJwtAuthGuard, RequestRateLimitGuard]);
     expect(Reflect.getMetadata(GUARDS_METADATA, PublicCatalogController.prototype.getDramaPreviewPlayback))
       .toEqual([OptionalJwtAuthGuard]);
   });

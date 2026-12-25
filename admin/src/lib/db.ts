@@ -2,8 +2,11 @@ import "server-only";
 
 import mysql from "mysql2/promise";
 
+import { warnIfRootAccount } from "@/lib/dbAccount";
+
 // admin은 back과 별개인 Next.js 앱이고 엔티티·마이그레이션은 back이 소유한다. admin은 카탈로그 조회와
 // SCHEDULED 작품·회차 insert만 하므로 TypeORM 엔티티를 복제하지 않고 mysql2 SQL을 직접 쓴다.
+// 접속 계정은 root가 아니라 admin이 쓰는 테이블만 권한을 가진 전용 계정을 쓴다(README.md "DB 계정").
 
 const globalForDb = globalThis as unknown as { db?: mysql.Pool };
 
@@ -21,6 +24,7 @@ function createPool() {
   pool.on("connection", (connection) => {
     connection.query("SET time_zone = '+00:00'");
   });
+  if (process.env.NODE_ENV === "production") warnIfRootAccount(process.env.DB_USERNAME);
   return pool;
 }
 

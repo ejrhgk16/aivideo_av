@@ -31,6 +31,10 @@ export class AdRewardClaim extends AuditedEntity {
   @Column({ name: 'reward_date_kst', type: 'date' })
   rewardDateKst!: string;
 
+  /** Amount promised when the claim started; paid even if an operator edits the offer meanwhile. Null on old rows. */
+  @Column({ name: 'reward_points', type: 'int', nullable: true })
+  rewardPoints!: number | null;
+
   @Column({
     name: 'provider_event_id',
     type: 'varchar',
@@ -59,4 +63,8 @@ export class AdRewardClaim extends AuditedEntity {
 
   @Column({ name: 'completed_at', type: 'datetime', precision: 3, nullable: true })
   completedAt!: Date | null;
+
+  /** First time the app called complete while the claim was still STARTED; such a claim is not reused by start. */
+  @Column({ name: 'client_reported_at', type: 'datetime', precision: 3, nullable: true })
+  clientReportedAt!: Date | null;
 }

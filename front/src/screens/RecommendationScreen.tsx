@@ -5,7 +5,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { createVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import Slider from '@react-native-community/slider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { FlatList, Modal, PanResponder, Platform, Pressable, Share, StyleSheet, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent, type PanResponderGestureState } from 'react-native';
+import { FlatList, PanResponder, Platform, Pressable, Share, StyleSheet, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent, type PanResponderGestureState } from 'react-native';
 import { AppText, Button, EmptyState, Icon, LoadingState, Page } from '@/components/ui';
 import { EpisodeUnlockDialog } from '@/components/EpisodeUnlockDialog';
 import { ApiError, SessionChangedError } from '@/common/http/api';
@@ -117,11 +117,8 @@ function RecommendationPreviewPlayer({
   const [isPlaying, setIsPlaying] = useState(player.playing);
   const [position, setPosition] = useState(player.currentTime);
   const [duration, setDuration] = useState(player.duration);
-  const [playbackRate, setPlaybackRate] = useState(player.playbackRate);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [touchActive, setTouchActive] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
   const [lockedEpisode, setLockedEpisode] = useState<DramaContent['episodes'][number] | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -190,7 +187,6 @@ function RecommendationPreviewPlayer({
     const source = trackListener(player.addListener('sourceLoad', ({ duration: videoDuration }) => {
       if (Number.isFinite(videoDuration) && videoDuration > 0) setDuration(videoDuration);
     }));
-    const rate = trackListener(player.addListener('playbackRateChange', ({ playbackRate: next }) => setPlaybackRate(next)));
     player.timeUpdateEventInterval = 0.5;
     showControls();
     return () => {
@@ -198,7 +194,6 @@ function RecommendationPreviewPlayer({
       status.remove();
       time.remove();
       source.remove();
-      rate.remove();
       clearHideTimer();
     };
   }, [clearHideTimer, player, showControls]);
@@ -245,7 +240,6 @@ function RecommendationPreviewPlayer({
     if (controlsVisible) {
       clearHideTimer();
       setControlsVisible(false);
-      setSpeedMenuOpen(false);
     } else showControls();
   };
   const togglePlayback = () => {
@@ -277,16 +271,9 @@ function RecommendationPreviewPlayer({
       <View style={[styles.playerTopBar, { paddingTop: insets.top + 6 }]}>
         <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="닫기" style={styles.playerIconButton}><Icon name="x" color={colors.onMedia} /></Pressable>
         <View style={styles.playerHeading} />
-        <Pressable onPress={() => setSpeedMenuOpen((open) => !open)} accessibilityRole="button" accessibilityLabel="재생 속도" style={styles.playerSpeedButton}><AppText weight="semibold" style={styles.playerSpeedText}>{playbackRate}x</AppText></Pressable>
-        <Pressable onPress={() => { setSpeedMenuOpen(false); setSettingsOpen(true); }} accessibilityRole="button" accessibilityLabel="더보기 설정" style={styles.playerIconButton}><Icon name="more-horizontal" color={colors.onMedia} size={24} /></Pressable>
       </View>
-      {speedMenuOpen && <View style={[styles.playerSpeedMenu, { top: insets.top + 60 }]}>
-        {[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} onPress={() => { player.playbackRate = rate; setSpeedMenuOpen(false); showControls(); }} style={styles.playerSpeedOption} accessibilityRole="button" accessibilityLabel={`${rate}배속`}>
-          <AppText style={[styles.playerSpeedOptionText, playbackRate === rate && styles.playerActiveSpeed]}>{rate}x</AppText>
-        </Pressable>)}
-      </View>}
       <View style={styles.playerSideActions}>
-        <Pressable disabled={!preview || isRestoring || saving || savedWritePending || savedWriteState.pending} onPress={() => void toggleSaved()} accessibilityRole="button" accessibilityLabel="저장" accessibilityState={{ disabled: !preview || isRestoring || saving || savedWritePending || savedWriteState.pending, busy: saving || savedWritePending || savedWriteState.pending, selected: isSaved }} style={styles.playerSideAction}><Icon name="bookmark" color={isSaved ? colors.lavender : colors.onMedia} /><AppText style={[styles.playerActionLabel, isSaved && styles.playerSavedLabel]}>저장</AppText></Pressable>
+        <Pressable disabled={!preview || isRestoring || saving || savedWritePending || savedWriteState.pending} onPress={() => void toggleSaved()} accessibilityRole="button" accessibilityLabel="저장" accessibilityState={{ disabled: !preview || isRestoring || saving || savedWritePending || savedWriteState.pending, busy: saving || savedWritePending || savedWriteState.pending, selected: isSaved }} style={styles.playerSideAction}><Icon name="bookmark" color={colors.onMedia} /><AppText weight={isSaved ? 'bold' : 'regular'} style={styles.playerActionLabel}>저장</AppText></Pressable>
         {savedError ? <AppText accessibilityRole="alert" style={styles.playerActionLabel}>{getErrorMessage(savedError)}</AppText> : null}
         <Pressable onPress={onOpenEpisodes} accessibilityRole="button" accessibilityLabel="전체 회차" style={styles.playerSideAction}><Icon name="layers" color={colors.onMedia} /><AppText style={styles.playerActionLabel}>회차</AppText></Pressable>
         <Pressable onPress={onShare} accessibilityRole="button" accessibilityLabel="작품 공유" style={styles.playerSideAction}><Icon name="share-2" color={colors.onMedia} /><AppText style={styles.playerActionLabel}>공유</AppText></Pressable>
@@ -296,23 +283,11 @@ function RecommendationPreviewPlayer({
         {productionCompany ? <AppText style={styles.playerStudio}>{productionCompany}</AppText> : null}
         <Pressable onPress={() => { player.pause(); router.push({ pathname: '/drama/[id]', params: { id: drama.uuid } }); }} accessibilityRole="button" accessibilityLabel={`${drama.title} 작품 상세 보기`} style={styles.playerTitleButton}><AppText weight="bold" numberOfLines={1} style={styles.playerTitle}>{drama.title}</AppText><Icon name="chevron-right" color={colors.onMedia} size={21} /></Pressable>
         <View style={styles.playerEpisodeInfo}><View style={styles.playerMeta}><AppText weight="semibold" style={styles.previewChip}>1화 미리보기</AppText><AppText numberOfLines={1} style={styles.playerEpisodeText}>{genres}</AppText></View><AppText style={styles.playerTime}>{formatTime(position)} / {formatTime(duration)}</AppText></View>
-        <Button label={watchLabel} disabled={contentLoading} icon={<Icon name="play" size={18} color={colors.onYolk} />} onPress={watchResume} style={styles.playerWatchButton} />
-        <Slider {...seekTouchHandlers} style={styles.playerSlider} minimumValue={0} maximumValue={Math.max(duration, 1)} value={position} disabled={duration <= 0} minimumTrackTintColor={colors.lavender} maximumTrackTintColor={colors.mediaTrack} thumbTintColor={colors.lavender}
+        <Button label={watchLabel} disabled={contentLoading} icon={<Icon name="play" size={18} color={colors.onAccent} />} onPress={watchResume} style={styles.playerWatchButton} />
+        <Slider {...seekTouchHandlers} style={styles.playerSlider} minimumValue={0} maximumValue={Math.max(duration, 1)} value={position} disabled={duration <= 0} minimumTrackTintColor={colors.onMedia} maximumTrackTintColor={colors.mediaTrack} thumbTintColor={colors.onMedia}
           onSlidingStart={() => { seeking.current = true; previousPlaybackTime.current = null; onSeekTouch(true); clearHideTimer(); }} onValueChange={setPosition} onSlidingComplete={(value) => { player.currentTime = value; seeking.current = false; previousPlaybackTime.current = null; updateSeekTouch(false); showControls(); }} />
       </View>
     </>}
-    <Modal visible={settingsOpen} transparent animationType="fade" onRequestClose={() => setSettingsOpen(false)} statusBarTranslucent>
-      <View style={styles.settingsBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => setSettingsOpen(false)} accessibilityRole="button" accessibilityLabel="더보기 메뉴 닫기" />
-        <View style={styles.settingsDialog} accessibilityRole="alert" accessibilityLabel="재생 설정">
-          <View style={styles.settingsHeader}><AppText weight="bold" style={styles.settingsTitle}>재생 설정</AppText><Pressable onPress={() => setSettingsOpen(false)} accessibilityRole="button" accessibilityLabel="닫기" style={styles.settingsClose}><Icon name="x" color={colors.muted} /></Pressable></View>
-          <View style={styles.settingsRow}><View style={styles.settingsCopy}><AppText weight="semibold">자막 표시</AppText><AppText style={styles.settingsNote}>자막 정보를 준비하고 있어요.</AppText></View><AppText style={styles.settingsDisabled}>준비 중</AppText></View>
-          <View style={styles.settingsRow}><View style={styles.settingsCopy}><AppText weight="semibold">다음 화 자동 재생</AppText><AppText style={styles.settingsNote}>자동 재생 기능을 준비하고 있어요.</AppText></View><AppText style={styles.settingsDisabled}>준비 중</AppText></View>
-          <View style={[styles.settingsRow, styles.lastSettingsRow]}><View style={styles.settingsCopy}><AppText weight="semibold">신고</AppText><AppText style={styles.settingsNote}>신고 기능을 준비하고 있어요.</AppText></View><AppText style={styles.settingsDisabled}>준비 중</AppText></View>
-          <Button label="닫기" variant="secondary" onPress={() => setSettingsOpen(false)} style={styles.settingsDismiss} />
-        </View>
-      </View>
-    </Modal>
     <EpisodeUnlockDialog
       episode={lockedEpisode}
       dramaTitle={drama.title}
@@ -1010,26 +985,19 @@ const useStyles = createThemedStyles((colors) => ({
   placeholder: { backgroundColor: colors.night },
   playerVideo: { width: '100%', height: '100%' },
   playerTopBar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 18, backgroundColor: colors.mediaScrim },
-  playerIconButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
+  playerIconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   playerHeading: { flex: 1 },
-  playerSpeedButton: { minWidth: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  playerSpeedText: { color: colors.onMedia, fontSize: 13 },
-  playerSpeedMenu: { position: 'absolute', right: 67, zIndex: 5, backgroundColor: colors.night, borderRadius: 12, padding: 5 },
-  playerSpeedOption: { minWidth: 68, minHeight: 38, alignItems: 'center', justifyContent: 'center' },
-  playerSpeedOptionText: { color: colors.onMedia, fontSize: 13 },
-  playerActiveSpeed: { color: colors.lavender },
   playerSideActions: { position: 'absolute', right: 12, bottom: 224, alignItems: 'center', gap: 15 },
   playerSideAction: { minWidth: 50, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 4 },
   playerActionLabel: { color: colors.onMedia, fontSize: 10, lineHeight: 14 },
-  playerSavedLabel: { color: colors.lavender },
   playerPlayPause: { position: 'absolute', top: '43%', alignSelf: 'center', width: 68, height: 68, borderRadius: 34, backgroundColor: colors.mediaScrim, alignItems: 'center', justifyContent: 'center' },
   playerBottomControls: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 20, paddingTop: 25, backgroundColor: colors.mediaScrim },
   playerStudio: { color: colors.onMediaMuted, fontSize: 12, lineHeight: 18 },
-  playerTitleButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  playerTitleButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7 },
   playerTitle: { flex: 1, color: colors.onMedia, fontSize: 21, lineHeight: 28 },
   playerEpisodeInfo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.xs },
   playerMeta: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  previewChip: { paddingHorizontal: spacing.xs, borderRadius: radius.xs, overflow: 'hidden', backgroundColor: colors.lavender, color: colors.onLavender, ...textSizes.badge11 },
+  previewChip: { paddingHorizontal: spacing.xs, borderRadius: radius.xs, overflow: 'hidden', backgroundColor: colors.mediaLineStrong, color: colors.onMedia, ...textSizes.badge11 },
   playerEpisodeText: { flexShrink: 1, color: colors.onMedia, ...textSizes.caption12 },
   playerTime: { color: colors.onMedia, fontSize: 12, fontVariant: ['tabular-nums'] },
   playerWatchButton: { marginTop: spacing.xs },
@@ -1038,16 +1006,5 @@ const useStyles = createThemedStyles((colors) => ({
   feedName: { color: colors.onMedia, textShadowColor: colors.mediaShadow, textShadowRadius: 4, ...textSizes.body18 },
   feedCounter: { paddingHorizontal: spacing.xs, borderRadius: radius.pill, overflow: 'hidden', backgroundColor: colors.mediaBack, color: colors.onMedia, fontVariant: ['tabular-nums'], ...textSizes.caption12 },
   feedHint: { paddingHorizontal: spacing.xs, paddingVertical: spacing.xxs, borderRadius: radius.sm, overflow: 'hidden', backgroundColor: colors.mediaBack, color: colors.onMedia, ...textSizes.caption12 },
-  playerSlider: { width: '100%', height: 34, marginTop: 2 },
-  settingsBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 22, backgroundColor: colors.backdrop },
-  settingsDialog: { width: '100%', maxWidth: 420, padding: 22, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 20, borderCurve: 'continuous' },
-  settingsHeader: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  settingsTitle: { fontSize: 20, lineHeight: 28 },
-  settingsClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  settingsRow: { minHeight: 70, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  lastSettingsRow: { borderBottomWidth: 0 },
-  settingsCopy: { flex: 1, gap: 3 },
-  settingsNote: { color: colors.muted, fontSize: 11, lineHeight: 16 },
-  settingsDisabled: { color: colors.muted, fontSize: 11 },
-  settingsDismiss: { marginTop: 10 },
+  playerSlider: { width: '100%', height: 44 },
 }));

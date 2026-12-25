@@ -3,7 +3,7 @@ import Slider from '@react-native-community/slider';
 import { act, fireEvent, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { renderRouter, testRouter } from 'expo-router/testing-library';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { Animated, Modal, Platform, Text } from 'react-native';
+import { Animated, Modal, Platform, StyleSheet, Text, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { ApiError } from '@/common/http/api';
 import { getDramaContent } from '@/features/drama/dramaContent';
 import { getEpisodePlayback } from '@/features/playback/episodePlayback';
@@ -12,10 +12,12 @@ import { saveWatchProgress } from '@/features/playback/watchProgress';
 import { completeAdRewardClaim, getAdRewardOffers, startAdRewardClaim } from '@/features/economy/adRewards';
 import { getAdRewardPlayer } from '@/features/economy/adRewardPlayer';
 import { useUser } from '@/features/user/UserProvider';
+import { getPaidProfile } from '@/features/user/guardianConsent';
 import type { DramaContent } from '@/features/drama/dramaResponses';
 import type { EpisodePlayback } from '@/features/playback/playbackResponses';
 import type { User } from '@/features/user/sessionClient';
 import { mockVideoPlayers } from '../support/video';
+import { palettes } from '@/common/theme/tokens';
 import { PlaybackScreenEpisode } from '@/screens/playbackScreen_episode';
 
 jest.mock('@/features/drama/dramaContent', () => ({ getDramaContent: jest.fn() }));
@@ -26,6 +28,7 @@ jest.mock('@/features/playback/watchProgress', () => {
   return { ...actual, saveWatchProgress: jest.fn() };
 });
 jest.mock('@/features/user/UserProvider', () => ({ useUser: jest.fn() }));
+jest.mock('@/features/user/guardianConsent', () => ({ getPaidProfile: jest.fn(), requestGuardianConsent: jest.fn() }));
 jest.mock('@/features/economy/adRewards', () => ({
   getAdRewardOffers: jest.fn(), startAdRewardClaim: jest.fn(), completeAdRewardClaim: jest.fn(),
 }));
@@ -141,16 +144,6 @@ function setSession(next: Session) {
   });
 }
 
-function makeSessionWithPreference(overrides: Partial<Session> = {}): Session {
-  let current = makeSession(overrides);
-  const setPreferredSubtitleLanguage = jest.fn((languageCode: string) => {
-    current = { ...current, preferredSubtitleLanguage: languageCode };
-    setSession(current);
-  });
-  current = { ...current, setPreferredSubtitleLanguage };
-  return current;
-}
-
 function resolvePlayback(view: ReturnType<typeof renderEpisode>, result: EpisodePlayback = playback) {
   const request = playbackRequests[nextPlaybackRequest++];
   act(() => request.resolve(result));
@@ -168,6 +161,9 @@ function emit(player: (typeof mockVideoPlayers)[number], name: 'timeUpdate' | 's
 }
 
 beforeEach(() => {
+  jest.mocked(getPaidProfile).mockResolvedValue({
+    uuid: member.uuid, onboardingRequired: false, guardianConsent: { underAge: false, status: 'NONE', required: false },
+  });
   animations.length = 0;
   originalFetch = globalThis.fetch;
   originalRouterImportMode = process.env.EXPO_ROUTER_IMPORT_MODE;
@@ -557,29 +553,46 @@ test('anonymous, buffered, blurred, and expired-session playback never creates p
   expect(saveWatchProgress).toHaveBeenCalledTimes(1);
 });
 
-test('remembers a language choice, updates captions on seek, and keeps the line while paused', async () => {
-  const session = makeSessionWithPreference();
+test('playback has no speed, subtitle or settings buttons and keeps its controls at least 44pt', async () => {
+  mockSubtitleFiles({ [koreanSubtitle.url]: 'WEBVTT\n\n00:00.000 --> 00:04.000\n첫째 줄\n둘째 줄' });
+  const view = renderEpisode();
+  await resolvePlayback(view, { ...playback, subtitles: [koreanSubtitle] });
+  await waitFor(() => expect(getDramaContent).toHaveBeenCalled());
+  emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
+  const caption = await screen.findByText('첫째 줄\n둘째 줄');
+
+  expect(screen.queryByRole('button', { name: '재생 속도' })).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '더보기 설정' })).not.toBeOnTheScreen();
+  expect(screen.queryByText('1x')).not.toBeOnTheScreen();
+  expect(screen.queryByText('재생 설정')).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /자막/ })).not.toBeOnTheScreen();
+
+  const size = (style: unknown) => StyleSheet.flatten(style as StyleProp<ViewStyle>);
+  const close = size(screen.getByRole('button', { name: '닫기' }).props.style);
+  expect(close.width).toBeGreaterThanOrEqual(44);
+  expect(close.height).toBeGreaterThanOrEqual(44);
+  expect(size(screen.getByRole('button', { name: '다음 화' }).props.style).minHeight).toBeGreaterThanOrEqual(44);
+  const slider = screen.UNSAFE_getByType(Slider);
+  expect(size(slider.props.style).height).toBeGreaterThanOrEqual(44);
+  // 검정 재생 화면 위 진행 막대와 손잡이는 흰색이다(보라 아님).
+  expect(slider.props).toMatchObject({ minimumTrackTintColor: '#FFFFFF', thumbTintColor: '#FFFFFF' });
+  const text = StyleSheet.flatten(caption.props.style) as TextStyle;
+  expect(text.lineHeight! / text.fontSize!).toBeGreaterThanOrEqual(1.35);
+});
+
+test('shows captions in the preferred language, updates them on seek, and keeps the line while paused', async () => {
   const fetchMock = mockSubtitleFiles({
     [englishSubtitle.url]: '1\n00:00:00,000 --> 00:00:02,000\nHello\n\n2\n00:00:02,000 --> 00:00:04,000\nWorld',
     [koreanSubtitle.url]: 'WEBVTT\n\n00:00.000 --> 00:04.000\n안녕하세요',
   });
-  const view = renderEpisode(session);
-  await resolvePlayback(view, { ...playback, subtitles: [englishSubtitle, koreanSubtitle] });
+  const view = renderEpisode(makeSession({ preferredSubtitleLanguage: 'en' }));
+  await resolvePlayback(view, { ...playback, subtitles: [koreanSubtitle, englishSubtitle] });
   const player = mockVideoPlayers[mockVideoPlayers.length - 1];
   expect(player.timeUpdateEventInterval).toBe(0.1);
   emit(player, 'timeUpdate', { currentTime: 1.5 });
-  expect(await screen.findByText('안녕하세요')).toBeOnTheScreen();
-  expect(fetchMock).toHaveBeenCalledWith(koreanSubtitle.url, { signal: expect.any(AbortSignal) });
-
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: '한국어', selected: true })).toBeOnTheScreen();
-  expect(screen.getByRole('switch', { name: '자막 표시' })).toBeChecked();
-  await userEvent.setup().press(screen.getByRole('button', { name: 'English' }));
-  expect(session.setPreferredSubtitleLanguage).toHaveBeenCalledWith('en');
   expect(await screen.findByText('Hello')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'English', selected: true })).toBeOnTheScreen();
+  expect(fetchMock).toHaveBeenCalledWith(englishSubtitle.url, { signal: expect.any(AbortSignal) });
 
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 메뉴 닫기' }));
   await userEvent.setup().press(screen.getByRole('button', { name: '일시정지' }));
   expect(screen.getByText('Hello')).toBeOnTheScreen();
   const slider = screen.UNSAFE_getByType(Slider);
@@ -602,41 +615,26 @@ test('uses the preferred language again when a later episode provides it', async
   await resolvePlayback(view, { ...playback, subtitles: [koreanSubtitle] });
   emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
   expect(await screen.findByText('한국어 대사')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: '한국어', selected: true })).toBeOnTheScreen();
-  expect(setPreferredSubtitleLanguage).not.toHaveBeenCalled();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 메뉴 닫기' }));
 
   testRouter.push('/episode/episode-2?dramaId=drama-1');
   await waitFor(() => expect(getEpisodePlayback).toHaveBeenCalledTimes(2));
   await resolvePlayback(view, { ...playback, videoUuid: 'video-2', subtitles: [koreanSubtitle, englishSubtitle] });
   emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
   expect(await screen.findByText('Hello again')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: 'English', selected: true })).toBeOnTheScreen();
   expect(setPreferredSubtitleLanguage).not.toHaveBeenCalled();
 });
 
-test('keeps subtitles off when a language is selected and falls back to English when Korean is absent', async () => {
-  const session = makeSessionWithPreference({ subtitlesEnabled: false });
+test('keeps subtitles off when they are turned off in the account settings', async () => {
   mockSubtitleFiles({
     [englishSubtitle.url]: '1\n00:00:00,000 --> 00:00:04,000\nHello only',
     [koreanSubtitle.url]: 'WEBVTT\n\n00:00.000 --> 00:00:04.000\n한국어 자막',
   });
-  const view = renderEpisode(session);
+  const view = renderEpisode(makeSession({ subtitlesEnabled: false }));
   await resolvePlayback(view, { ...playback, subtitles: [englishSubtitle, koreanSubtitle] });
   emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
+  await act(async () => undefined);
   expect(screen.queryByText('Hello only')).not.toBeOnTheScreen();
   expect(screen.queryByText('한국어 자막')).not.toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: '한국어', selected: true })).toBeOnTheScreen();
-  const subtitleSwitch = screen.getByRole('switch', { name: '자막 표시' });
-  expect(subtitleSwitch).toBeEnabled();
-  expect(subtitleSwitch).not.toBeChecked();
-  await userEvent.setup().press(screen.getByRole('button', { name: 'English' }));
-  expect(session.setPreferredSubtitleLanguage).toHaveBeenCalledWith('en');
-  expect(screen.getByRole('switch', { name: '자막 표시' })).not.toBeChecked();
-  expect(screen.queryByText('Hello only')).not.toBeOnTheScreen();
 });
 
 test('falls back to English when it is the only language returned', async () => {
@@ -645,8 +643,6 @@ test('falls back to English when it is the only language returned', async () => 
   await resolvePlayback(view, { ...playback, subtitles: [englishSubtitle] });
   emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
   expect(await screen.findByText('Hello only')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: 'English', selected: true })).toBeOnTheScreen();
 });
 
 test('chooses the first language by code order when preferred, Korean, and English are unavailable', async () => {
@@ -660,39 +656,6 @@ test('chooses the first language by code order when preferred, Korean, and Engli
   await resolvePlayback(view, { ...playback, subtitles: [japanese, french] });
   emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
   expect(await screen.findByText('Bonjour')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  expect(screen.getByRole('button', { name: 'fr', selected: true })).toBeOnTheScreen();
-});
-
-test('keeps the newly selected language after a delayed old response and allows retry after a load error', async () => {
-  let resolveOldKorean!: (response: Response) => void;
-  let koreanRequests = 0;
-  const request = jest.fn((input: RequestInfo | URL) => {
-    if (String(input) === koreanSubtitle.url && koreanRequests++ === 0) {
-      return new Promise<Response>((resolve) => { resolveOldKorean = resolve; });
-    }
-    if (String(input) === koreanSubtitle.url) return Promise.resolve({ ok: false, text: async () => '' } as Response);
-    return Promise.resolve({ ok: true, text: async () => '1\n00:00:00,000 --> 00:00:04,000\nCurrent English' } as Response);
-  }) as jest.MockedFunction<typeof fetch>;
-  globalThis.fetch = request;
-  const session = makeSessionWithPreference();
-  const view = renderEpisode(session);
-  await resolvePlayback(view, { ...playback, subtitles: [englishSubtitle, koreanSubtitle] });
-  emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
-  await userEvent.setup().press(screen.getByRole('button', { name: '더보기 설정' }));
-  await userEvent.setup().press(screen.getByRole('button', { name: 'English' }));
-  expect(await screen.findByText('Current English')).toBeOnTheScreen();
-  await act(async () => {
-    resolveOldKorean({ ok: true, text: async () => 'WEBVTT\n\n00:00.000 --> 00:04.000\n늦은 한국어' } as Response);
-  });
-  expect(screen.getByText('Current English')).toBeOnTheScreen();
-
-  await userEvent.setup().press(screen.getByRole('button', { name: '한국어' }));
-  expect(await screen.findByText('자막을 불러오지 못했어요')).toBeOnTheScreen();
-  expect(screen.getByRole('switch', { name: '자막 표시' })).toHaveProp('disabled', true);
-  await userEvent.setup().press(screen.getByRole('button', { name: 'English' }));
-  expect(await screen.findByText('Current English')).toBeOnTheScreen();
-  expect(screen.getByRole('switch', { name: '자막 표시' })).toBeEnabled();
 });
 
 test('hides the current caption on video error and replaces it after a session change', async () => {
@@ -719,6 +682,111 @@ test('hides the current caption on video error and replaces it after a session c
   expect(await screen.findByText('다음 회차 자막')).toBeOnTheScreen();
 });
 
+test('captions sit above the bottom controls while they show and drop to the video bottom when hidden', async () => {
+  mockSubtitleFiles({ [koreanSubtitle.url]: 'WEBVTT\n\n00:00.000 --> 00:04.000\n회차 자막' });
+  const view = renderEpisode();
+  await resolvePlayback(view, { ...playback, subtitles: [koreanSubtitle] });
+  emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
+  expect(await screen.findByText('회차 자막')).toBeOnTheScreen();
+  fireEvent(screen.getByTestId('playback-bottom-controls'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 240 } } });
+  expect(screen.getByTestId('subtitle-overlay')).toHaveStyle({ bottom: 248 });
+
+  fireEvent.press(screen.getByLabelText('재생 컨트롤 표시 또는 숨기기'));
+  expect(screen.queryByTestId('playback-bottom-controls')).toBeNull();
+  expect(screen.getByTestId('subtitle-overlay')).toHaveStyle({ bottom: 40 });
+});
+
+test('the video error message sits on the theme background so its text stays readable', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'statusChange', { status: 'error' });
+  expect(screen.getByTestId('playback-error')).toHaveStyle({ backgroundColor: palettes.light.background });
+});
+
+test('video error keeps the back action and retry loads a fresh playback URL into a new player', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  const failedPlayer = mockVideoPlayers[mockVideoPlayers.length - 1];
+  emit(failedPlayer, 'statusChange', { status: 'error' });
+  expect(screen.getByText('영상을 재생할 수 없어요')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '뒤로 가기' })).toBeOnTheScreen();
+
+  await userEvent.setup().press(screen.getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(getEpisodePlayback).toHaveBeenCalledTimes(2));
+  await resolvePlayback(view, { ...playback, url: 'https://cdn.example.test/episode-fresh.mp4' });
+  expect(screen.queryByText('영상을 재생할 수 없어요')).not.toBeOnTheScreen();
+  const freshPlayer = mockVideoPlayers[mockVideoPlayers.length - 1];
+  expect(freshPlayer).not.toBe(failedPlayer);
+  expect(freshPlayer.source).toBe('https://cdn.example.test/episode-fresh.mp4');
+  expect(freshPlayer.play).toHaveBeenCalled();
+});
+
+test('shows a buffering indicator while the player is loading and clears it on ready or error', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  const player = mockVideoPlayers[mockVideoPlayers.length - 1];
+  expect(screen.queryByRole('progressbar', { name: '영상 불러오는 중' })).toBeNull();
+  emit(player, 'statusChange', { status: 'loading' });
+  expect(screen.getByRole('progressbar', { name: '영상 불러오는 중' })).toBeOnTheScreen();
+  emit(player, 'statusChange', { status: 'readyToPlay' });
+  expect(screen.queryByRole('progressbar', { name: '영상 불러오는 중' })).toBeNull();
+  emit(player, 'statusChange', { status: 'loading' });
+  expect(screen.getByRole('progressbar', { name: '영상 불러오는 중' })).toBeOnTheScreen();
+  emit(player, 'statusChange', { status: 'error' });
+  expect(screen.queryByRole('progressbar', { name: '영상 불러오는 중' })).toBeNull();
+  expect(screen.getByText('영상을 재생할 수 없어요')).toBeOnTheScreen();
+});
+
+test('while buffering the center button keeps play/pause and shows the loading indicator in its place', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  const player = mockVideoPlayers[mockVideoPlayers.length - 1];
+  emit(player, 'statusChange', { status: 'loading' });
+  expect(screen.getAllByRole('progressbar', { name: '영상 불러오는 중' })).toHaveLength(1);
+  fireEvent.press(screen.getByRole('button', { name: '일시정지' }));
+  expect(player.pause).toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: '재생' })).toBeOnTheScreen();
+  expect(screen.getAllByRole('progressbar', { name: '영상 불러오는 중' })).toHaveLength(1);
+
+  fireEvent.press(screen.getByLabelText('재생 컨트롤 표시 또는 숨기기'));
+  expect(screen.queryByRole('button', { name: '재생' })).toBeNull();
+  expect(screen.getAllByRole('progressbar', { name: '영상 불러오는 중' })).toHaveLength(1);
+});
+
+test('controls auto-hide after 4 seconds only while playing and stay while paused', async () => {
+  jest.useFakeTimers();
+  try {
+    const view = renderEpisode();
+    await resolvePlayback(view);
+    fireEvent.press(screen.getByRole('button', { name: '일시정지' }));
+    act(() => { jest.advanceTimersByTime(5000); });
+    expect(screen.getByRole('button', { name: '닫기' })).toBeOnTheScreen();
+
+    fireEvent.press(screen.getByRole('button', { name: '재생' }));
+    act(() => { jest.advanceTimersByTime(4000); });
+    expect(screen.queryByRole('button', { name: '닫기' })).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('재생 컨트롤 표시 또는 숨기기'));
+    expect(screen.getByRole('button', { name: '닫기' })).toBeOnTheScreen();
+    fireEvent.press(screen.getByLabelText('재생 컨트롤 표시 또는 숨기기'));
+    expect(screen.queryByRole('button', { name: '닫기' })).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('video error retry still routes a now-denied episode to the episode list', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'statusChange', { status: 'error' });
+  await userEvent.setup().press(screen.getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(getEpisodePlayback).toHaveBeenCalledTimes(2));
+  act(() => playbackRequests[1].reject(new ApiError(403, 'EPISODE_ACCESS_DENIED')));
+  expect(await screen.findByText('구매 후 재생할 수 있어요')).toBeOnTheScreen();
+  await userEvent.setup().press(screen.getByRole('button', { name: '회차 보기' }));
+  await waitFor(() => expect(view.getPathnameWithParams()).toBe('/drama/drama-1?tab=episodes'));
+});
+
 type Episode = DramaContent['episodes'][number];
 const endEpisode = (overrides: Partial<Episode> & Pick<Episode, 'uuid' | 'episodeNumber'>): Episode => ({
   title: null, synopsis: null, durationMs: 90_000, videoUuid: `video-${overrides.episodeNumber}`, isSaved: false,
@@ -732,9 +800,20 @@ async function playToEnd(episodes: Episode[], session = makeSession()) {
   await act(async () => undefined);
   const player = mockVideoPlayers[mockVideoPlayers.length - 1];
   emit(player, 'playingChange', { isPlaying: false });
-  emit(player, 'playToEnd', {});
+  await act(async () => { player.emit('playToEnd', {}); });
   return { view, player };
 }
+
+test('end card does not sell or skip a next episode without a full video', async () => {
+  await playToEnd([
+    endEpisode({ uuid: 'episode-1', episodeNumber: 1 }),
+    endEpisode({ uuid: 'episode-2', episodeNumber: 2, pricePoints: 50, isUnlocked: false, videoUuid: null }),
+    endEpisode({ uuid: 'episode-3', episodeNumber: 3 }),
+  ]);
+  expect(screen.getByText('2화 준비 중')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /2화 열기|3화 보기/ })).toBeNull();
+  expect(screen.getByRole('button', { name: '처음부터 다시 보기' })).toBeOnTheScreen();
+});
 
 test('end card offers the free next episode with one primary and never advances by itself', async () => {
   const { view, player } = await playToEnd([
@@ -742,6 +821,7 @@ test('end card offers the free next episode with one primary and never advances 
     endEpisode({ uuid: 'episode-2', episodeNumber: 2, title: '엇갈린 밤', synopsis: '문이 닫히기 전에 돌아와.' }),
   ]);
   expect(screen.getByText('1화 끝')).toBeOnTheScreen();
+  expect(getPaidProfile).not.toHaveBeenCalled();
   expect(screen.getByRole('header', { name: '다음 · 2화 엇갈린 밤' })).toBeOnTheScreen();
   expect(screen.getByText('“문이 닫히기 전에 돌아와.”')).toBeOnTheScreen();
   expect(screen.queryByText(/내 포인트/)).not.toBeOnTheScreen();
@@ -769,8 +849,22 @@ test('end card for a locked next episode shows price and balance and opens the u
   expect(screen.getByRole('header', { name: '다음 · 2화' })).toBeOnTheScreen();
   expect(screen.getByText('2화 · 50P · 내 포인트 120P')).toBeOnTheScreen();
   expect(screen.queryByRole('header', { name: '2화 열기' })).not.toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '50P로 2화 열기' }));
+  await userEvent.setup().press(await screen.findByRole('button', { name: '50P로 2화 열기' }));
   expect(await screen.findByRole('header', { name: '2화 열기' })).toBeOnTheScreen();
+});
+
+test.each([10, 120])('a locked end card shows pending guardian consent at a balance of %d points', async points => {
+  jest.mocked(getPaidProfile).mockResolvedValue({
+    uuid: member.uuid, onboardingRequired: false, guardianConsent: { underAge: true, status: 'PENDING', required: true },
+  });
+  await playToEnd([
+    endEpisode({ uuid: 'episode-1', episodeNumber: 1 }),
+    endEpisode({ uuid: 'episode-2', episodeNumber: 2, pricePoints: 50, isUnlocked: false }),
+  ], makeSession({ points }));
+  expect(await screen.findByText('보호자 동의를 기다리고 있어요.')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /포인트 확인하기|50P로 2화 열기|광고 보고/ })).not.toBeOnTheScreen();
+  expect(getAdRewardOffers).not.toHaveBeenCalled();
+  expect(startAdRewardClaim).not.toHaveBeenCalled();
 });
 
 test('end card offers an ad reward to a member without enough points and applies the new balance', async () => {
@@ -779,6 +873,7 @@ test('end card offers an ad reward to a member without enough points and applies
   jest.mocked(getAdRewardOffers).mockReturnValue(offers.promise);
   jest.mocked(startAdRewardClaim).mockResolvedValue({
     claimUuid: 'claim-1', offerUuid: 'offer-1', rewardPoints: 20, expiresAt: '2026-12-03T00:30:00.000Z',
+    adUnitIds: { android: 'unit-android', ios: 'unit-ios' },
     ssv: { userId: 'hash', customData: 'claim-1' },
   });
   jest.mocked(completeAdRewardClaim).mockResolvedValue({ claimUuid: 'claim-1', status: 'COMPLETED', rewardPoints: 20, availablePoints: 30 });
@@ -795,7 +890,8 @@ test('end card offers an ad reward to a member without enough points and applies
   const player = jest.mocked(getAdRewardPlayer).mock.results[0].value as { show: jest.Mock };
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   expect(session.setPoints).toHaveBeenCalledWith(30);
-  expect(player.show).toHaveBeenCalledWith({ userId: 'hash', customData: 'claim-1' });
+  expect(player.show).toHaveBeenCalledWith({ userId: 'hash', customData: 'claim-1' }, expect.objectContaining({ aborted: false }),
+    { android: 'unit-android', ios: 'unit-ios' });
   expect(completeAdRewardClaim).toHaveBeenCalledWith('claim-1');
   expect(short.view.getPathname()).toBe('/episode/episode-1');
 });
@@ -806,7 +902,7 @@ test('end card without an ad player sends a short member to the points screen, a
     endEpisode({ uuid: 'episode-2', episodeNumber: 2, pricePoints: 50, isUnlocked: false }),
   ], makeSession({ points: 10 }));
   expect(screen.getByText('2화 · 50P · 내 포인트 10P')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '포인트 확인하기' }));
+  await userEvent.setup().press(await screen.findByRole('button', { name: '포인트 확인하기' }));
   expect(await screen.findByText('포인트 화면')).toBeOnTheScreen();
   expect(short.view.getPathname()).toBe('/points');
   short.view.unmount();

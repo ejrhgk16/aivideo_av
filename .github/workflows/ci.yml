@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  back:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: back
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: back/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      # oxlint는 --fix 없이 검사만 하므로 CI에서 파일을 바꾸지 않는다.
+      - run: npm run lint
+      - run: npm run test:unit
+
+  admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # next build는 환경 변수 없이 통과한다(DB·S3 값은 요청 시점에만 읽음).
+      - run: npm run build
+
+  front:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: front
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  # 참고용(필수 아님): 빈 MySQL에 개발 seed만 넣고 Postman suite를 돌린다.
+  # 개발 S3 서명 등 실제 외부 설정이 없으므로 일부 suite는 실패할 수 있어 PR을 막지 않는다.
+  api:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: back
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ${{ secrets.CI_DB_PASSWORD || 'ci-root-password' }}
+          MYSQL_DATABASE: ${{ secrets.CI_DB_DATABASE || 'aivideodb' }}
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      NODE_ENV: development
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USERNAME: root
+      DB_PASSWORD: ${{ secrets.CI_DB_PASSWORD || 'ci-root-password' }}
+      DB_DATABASE: ${{ secrets.CI_DB_DATABASE || 'aivideodb' }}
+      DB_SYNCHRONIZE: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: back/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Generate throwaway JWT secrets
+        run: |
+          echo "JWT_ACCESS_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "JWT_REFRESH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Install Postman CLI
+        run: curl -o- "https://dl-cli.pstmn.io/install/linux64.sh" | sh
+      - name: Start API server
+        run: |
+          nohup node dist/main > "$RUNNER_TEMP/back.log" 2>&1 &
+          for i in $(seq 1 60); do
+            curl -s -o /dev/null http://localhost:3000 && exit 0
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/back.log"
+          exit 1
+      - run: npm run db:seed
+      - run: npm run test:api
+      - name: Server log
+        if: always()
+        run: tail -n 200 "$RUNNER_TEMP/back.log" || true

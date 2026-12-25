@@ -246,12 +246,12 @@ export function LibraryScreen() {
           {tab === '저장한 작품' ? <Pressable accessibilityRole="button" accessibilityLabel={`${item.dramaTitle} ${videoLabel} 저장 취소`}
             accessibilityState={{ disabled: writingUuid !== null, busy: writingUuid === item.videoUuid }} disabled={writingUuid !== null}
             onPress={() => removeSaved(item as SavedVideoItem)} style={[styles.rowAction, writingUuid !== null && styles.disabled]}>
-            <Icon name="bookmark" size={20} color={colors.accent} />
+            <Icon name="bookmark" size={20} color={colors.text} />
           </Pressable> : null}
         </View>;
       }} onEndReached={loadNextPage} onEndReachedThreshold={0.4} ListFooterComponent={nextLoading ? <LoadingState compact /> : nextError ? <View style={styles.footer}><AppText>{getErrorMessage(nextError)}</AppText><Button label="다시 시도" onPress={loadNextPage} variant="secondary" /></View> : hasNext ? <Button label="더 보기" onPress={loadNextPage} variant="secondary" /> : null} style={styles.list} contentContainerStyle={styles.listContent} />}
     {notice ? <View style={[styles.notice, notice.tone === 'warn' && styles.noticeWarn]}>
-      <Icon name={notice.tone === 'warn' ? 'alert-circle' : 'check-circle'} size={18} color={notice.tone === 'warn' ? colors.danger : colors.accent} />
+      <Icon name={notice.tone === 'warn' ? 'alert-circle' : 'check-circle'} size={18} color={notice.tone === 'warn' ? colors.danger : colors.text} />
       <AppText style={styles.noticeText}>{notice.text}</AppText>
       {notice.undo ? <Pressable accessibilityRole="button" accessibilityLabel="되돌리기" accessibilityState={{ disabled: writingUuid !== null }} disabled={writingUuid !== null} onPress={() => undoRemove(notice.undo!)} style={[styles.noticeAction, writingUuid !== null && styles.disabled]}>
         <AppText weight="semibold" style={styles.noticeActionText}>되돌리기</AppText>
@@ -265,7 +265,7 @@ const useStyles = createThemedStyles((colors) => ({
   title: { color: colors.text, ...textSizes.heading24 },
   tabs: { flexDirection: 'row', gap: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border, marginTop: spacing.md, marginBottom: spacing.sm },
   tab: { minHeight: 46, justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  activeTab: { borderBottomColor: colors.accent },
+  activeTab: { borderBottomColor: colors.text },
   tabLabel: { ...textSizes.label14, color: colors.muted },
   activeLabel: { color: colors.text },
   list: { flex: 1 }, listContent: { paddingBottom: spacing.xl },
@@ -283,5 +283,5 @@ const useStyles = createThemedStyles((colors) => ({
   noticeWarn: { backgroundColor: colors.warn },
   noticeText: { flex: 1, color: colors.text, ...textSizes.label14 },
   noticeAction: { minHeight: 44, paddingHorizontal: spacing.sm, justifyContent: 'center' },
-  noticeActionText: { color: colors.accent, ...textSizes.label14 },
+  noticeActionText: { color: colors.text, ...textSizes.label14 },
 }));

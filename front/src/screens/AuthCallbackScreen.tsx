@@ -52,7 +52,7 @@ export function AuthCallbackScreen(): React.JSX.Element {
     <Page style={styles.transparent} contentStyle={styles.page}>
       <AuthWordmark />
       {error === null ? <View style={styles.center}>
-        <ActivityIndicator size="large" color={authDark.lavender} />
+        <ActivityIndicator size="large" color={authDark.onMedia} />
         <AppText weight="semibold" accessibilityLiveRegion="polite" style={[styles.message, keepAll]}>로그인 중이에요.</AppText>
       </View> : <View style={styles.center}>
         <AppText weight="semibold" accessibilityLiveRegion="polite" style={[styles.message, keepAll]}>{error}</AppText>

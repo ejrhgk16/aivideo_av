@@ -158,3 +158,17 @@ export class AdRewardSsvRejectedException extends BaseException {
     super(ErrorCodeEnum.AdRewardSsvRejected, 'AdRewardSsvRejected', HttpStatus.CONFLICT);
   }
 }
+
+/** A user under 14 (KST) without GRANTED guardian consent tried a paid feature (purchase or ad reward). */
+export class GuardianConsentRequiredException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.GuardianConsentRequired, 'GuardianConsentRequired', HttpStatus.FORBIDDEN);
+  }
+}
+
+/** A MEMBER without a finished onboarding (no birth date yet) tried a paid feature. */
+export class OnboardingRequiredException extends BaseException {
+  constructor() {
+    super(ErrorCodeEnum.OnboardingRequired, 'OnboardingRequired', HttpStatus.FORBIDDEN);
+  }
+}

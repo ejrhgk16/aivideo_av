@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../identity/jwtAuthGuard.js';
+import { RATE_LIMITS, RateLimit, RequestRateLimitGuard } from '../common/http/requestRateLimit.js';
 import { AdRewardService } from './adRewardService.js';
 import type {
   AdMobSsvCallbackResponse,
@@ -38,6 +39,8 @@ export class AdRewardController {
 
   @Post(':offerUuid/claims')
   @HttpCode(201)
+  @UseGuards(RequestRateLimitGuard)
+  @RateLimit(RATE_LIMITS.adClaimStart)
   startClaim(
     @Req() request: AuthenticatedRequest,
     @Param('offerUuid') offerUuid: string,

@@ -1,25 +1,37 @@
-/* PEEKA brand tokens (web-prototype/DESIGN.md). Light = cream, dark = ink; the theme follows the OS. */
+/*
+ * peeka brand tokens, the same palette as the app (front/src/common/theme/tokens.ts): white page, gray secondary
+ * surfaces, purple for the primary action and the selected item only. The theme follows the OS.
+ */
 :root {
-  --background: #fbf4ec;
-  --surface: #ffffff;
-  --elevated: #ede2ff;
-  --secondary-hover: #d0b3fb;
-  --row-hover: #f6efff;
-  --text: #2b1d47;
-  --muted: #6e6089;
+  --background: #ffffff;
+  /* Sidebar, table header, tab track and other secondary surfaces. */
+  --surface: #f4f4f5;
+  /* Panels and cards: white with a border on the white page. */
+  --card: #ffffff;
+  --elevated: #f4f4f5;
+  --secondary-hover: #e4e4e7;
+  /* Lighter than --surface so muted cells keep 4.5:1 while hovered. */
+  --row-hover: #fafafa;
+  --accent-soft: rgba(106, 63, 208, 0.08);
+  --text: #111111;
+  --muted: #6b7280;
+  /* Muted text that sits on --surface: #6b7280 there is 4.4:1, under AA, so it goes one step darker. */
+  --muted-on-surface: #52525b;
   --accent: #6a3fd0;
-  --accent-hover: #4b2fa0;
+  --accent-hover: #5830b8;
   --on-accent: #ffffff;
-  --primary: #ffc93c;
-  --primary-hover: #ffd45e;
-  --on-primary: #3d2400;
-  --border: #e8ddf3;
-  --border-strong: #8776aa;
+  --primary: #6a3fd0;
+  --primary-hover: #5830b8;
+  --on-primary: #ffffff;
+  --border: #e5e7eb;
+  --border-strong: #d4d4d8;
   --danger: #c4314b;
-  --notice-border: #d0b3fb;
-  --notice-surface: #ede2ff;
+  --notice-border: #e5e7eb;
+  /* 4% keeps muted text inside a notice at 4.5:1 or more. */
+  --notice-surface: rgba(106, 63, 208, 0.04);
+  --peeka-frame: rgba(106, 63, 208, 0.08);
   --logo-surface: #d0b3fb;
-  /* Chart marks, checked with the dataviz palette validator against each mode's surface. */
+  /* Chart marks, checked with the dataviz palette validator against each mode's card. */
   --chart-line: #6a3fd0;
   --chart-rest: #9b6fe8;
   --chart-selected: #4b2fa0;
@@ -31,20 +43,27 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #121214;
-    --surface: #1a1a1d;
-    --elevated: #242428;
-    --secondary-hover: #2c2c31;
-    --row-hover: #2c2c31;
-    --text: #f2f1f4;
-    --muted: #a8a7b0;
+    --surface: #1c1c1e;
+    --card: #1c1c1e;
+    --elevated: #27272a;
+    --secondary-hover: #323236;
+    --row-hover: #232326;
+    --accent-soft: rgba(208, 179, 251, 0.12);
+    --text: #f5f5f7;
+    --muted: #9ca3af;
+    --muted-on-surface: #9ca3af;
     --accent: #d0b3fb;
-    --accent-hover: #ede2ff;
-    --on-accent: #121214;
-    --border: #2e2e33;
-    --border-strong: #7d7d88;
+    --accent-hover: #e2cffd;
+    --on-accent: #1b1030;
+    --primary: #d0b3fb;
+    --primary-hover: #e2cffd;
+    --on-primary: #1b1030;
+    --border: #27272a;
+    --border-strong: #3f3f46;
     --danger: #ff9fb0;
-    --notice-border: #2e2e33;
-    --notice-surface: #242428;
+    --notice-border: #27272a;
+    --notice-surface: rgba(208, 179, 251, 0.06);
+    --peeka-frame: rgba(208, 179, 251, 0.14);
     --chart-line: #9b6fe8;
     /* On ink only the selected day is lavender; the other days go neutral so purple stays a small accent. */
     --chart-rest: #7d7d88;

@@ -10,6 +10,7 @@ import type {
 } from './contentResponses.js';
 import { OptionalJwtAuthGuard } from '../identity/optionalJwtAuthGuard.js';
 import { clientIp } from '../common/http/clientIp.js';
+import { RATE_LIMITS, RateLimit, RequestRateLimitGuard } from '../common/http/requestRateLimit.js';
 import { parsePage } from '../common/pagination/pagination.js';
 import { DRAMA_PAGE_SIZE, type DramaListOptions } from './publicCatalogService.js';
 
@@ -20,7 +21,8 @@ export class PublicCatalogController {
   constructor(private readonly publicCatalogService: PublicCatalogService) {}
 
   @Get('dramas')
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(OptionalJwtAuthGuard, RequestRateLimitGuard)
+  @RateLimit(RATE_LIMITS.search)
   listDramas(
     @Query() query: Record<string, unknown>,
     @Req() request: AuthenticatedRequest,

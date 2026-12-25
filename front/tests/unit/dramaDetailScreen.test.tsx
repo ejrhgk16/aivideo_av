@@ -88,6 +88,16 @@ async function resolveDrama(request: Deferred<DramaContent>, value = drama) {
   await act(async () => { request.resolve(value); await request.promise; });
 }
 
+test('episodes without a full video cannot start playback or a purchase', async () => {
+  const view = renderDetail();
+  const episodes = [drama.episodes[0], drama.episodes[3]].map(episode => ({ ...episode, videoUuid: null, watchProgress: null }));
+  await resolveDrama(view.request, { ...drama, episodes });
+  fireEvent.press(screen.getByRole('tab', { name: /전체 회차/ }));
+  expect(screen.getByRole('button', { name: '1화, 준비 중' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '4화, 준비 중' })).toBeDisabled();
+  expect(screen.queryByText('80P')).toBeNull();
+});
+
 test('drama detail distinguishes free, purchased and locked episodes and routes playable records', async () => {
   const view = renderDetail();
   expect(getDramaContent).toHaveBeenCalledWith('drama-1');

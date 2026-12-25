@@ -6,7 +6,10 @@ const setCookie = vi.fn();
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db: { query } }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ set: setCookie, get: vi.fn(), delete: vi.fn() }) }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ set: setCookie, get: vi.fn(), delete: vi.fn() }),
+  headers: async () => new Headers(),
+}));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 
 const { signIn, MIN_OPERATOR_PASSWORD_LENGTH } = await import("@/lib/auth");
@@ -47,25 +50,25 @@ describe("verifyPassword", () => {
 describe("signIn", () => {
   it("signs in an operator whose stored password is a hash of the input", async () => {
     storedRow(backendHash(PASSWORD));
-    await expect(signIn("operator", PASSWORD)).resolves.toBe(true);
+    await expect(signIn("operator", PASSWORD)).resolves.toEqual({ ok: true });
     expect(setCookie).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a wrong password, a plaintext row, and an unknown operator", async () => {
     storedRow(backendHash(PASSWORD));
-    await expect(signIn("operator", "wrong-password-123")).resolves.toBe(false);
+    await expect(signIn("operator", "wrong-password-123")).resolves.toEqual({ ok: false });
 
     storedRow(PASSWORD);
-    await expect(signIn("operator", PASSWORD)).resolves.toBe(false);
+    await expect(signIn("operator", PASSWORD)).resolves.toEqual({ ok: false });
 
     query.mockResolvedValue([[]]);
-    await expect(signIn("nobody", PASSWORD)).resolves.toBe(false);
+    await expect(signIn("nobody", PASSWORD)).resolves.toEqual({ ok: false });
     expect(setCookie).not.toHaveBeenCalled();
   });
 
   it("rejects passwords shorter than the operator minimum before querying the DB", async () => {
     const short = "a".repeat(MIN_OPERATOR_PASSWORD_LENGTH - 1);
-    await expect(signIn("operator", short)).resolves.toBe(false);
+    await expect(signIn("operator", short)).resolves.toEqual({ ok: false });
     expect(query).not.toHaveBeenCalled();
   });
 });

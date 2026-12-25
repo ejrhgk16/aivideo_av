@@ -63,6 +63,24 @@ describe('SocialLoginController', () => {
     expect(service.login).not.toHaveBeenCalled();
   });
 
+  it.each(['google', 'kakao'])('requires PKCE for %s on both calls', async (provider) => {
+    const { controller, service, response, request } = setup();
+    expect(() => controller.authorize(provider, { redirectUri }, request() as never, response as never))
+      .toThrow(InvalidSocialLoginInputException);
+    await expect(controller.login(provider, { code: 'c', state: 's', redirectUri }, request() as never, response as never))
+      .rejects.toBeInstanceOf(InvalidSocialLoginInputException);
+    expect(service.authorize).not.toHaveBeenCalled();
+    expect(service.login).not.toHaveBeenCalled();
+  });
+
+  it('lets Naver, which has no PKCE, through without it', async () => {
+    const { controller, service, response, request } = setup();
+    await controller.authorize('naver', { redirectUri }, request() as never, response as never);
+    await controller.login('naver', { code: 'c', state: 's', redirectUri }, request() as never, response as never);
+    expect(service.authorize).toHaveBeenCalledWith('naver', { redirectUri, codeChallenge: null }, 'http://localhost:3000');
+    expect(service.login).toHaveBeenCalledWith('naver', { code: 'c', state: 's', redirectUri, codeVerifier: null });
+  });
+
   it('returns refresh tokens in native mode and moves them to the cookie in web mode', async () => {
     const { controller, response, request } = setup();
     const body = { code: 'c', state: 's', redirectUri, codeVerifier: verifier };

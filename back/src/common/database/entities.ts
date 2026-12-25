@@ -7,6 +7,7 @@ export * from '../../analytics/entities/index.js';
 
 import {
   AuthSession,
+  GuardianConsentChange,
   RefreshToken,
   User,
   UserPreference,
@@ -35,6 +36,7 @@ import {
 import {
   AdRewardClaim,
   AdRewardOffer,
+  AdRewardOfferChange,
   EpisodeEntitlement,
   PointProduct,
   PointPurchaseOrder,
@@ -54,6 +56,7 @@ export const aiDramaEntities = [
   RefreshToken,
   UserSocialAccount,
   UserTermsAgreement,
+  GuardianConsentChange,
   ProductionCompany,
   Drama,
   Genre,
@@ -69,6 +72,7 @@ export const aiDramaEntities = [
   UserWatchProgress,
   AdRewardClaim,
   AdRewardOffer,
+  AdRewardOfferChange,
   EpisodeEntitlement,
   PointProduct,
   PointPurchaseOrder,

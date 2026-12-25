@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
-import { Drama, Episode } from '../content/entities/index.js';
+import { ContentVideo, Drama, Episode } from '../content/entities/index.js';
 import { User } from '../identity/entities/index.js';
+import { assertPaidFeatureAllowed } from '../identity/guardianConsent.js';
 import { EpisodeEntitlement, PointTransaction, Wallet } from './entities/index.js';
 import type {
   PointHistoryItemResponse,
@@ -124,9 +125,22 @@ export class PointService {
           episodeUuid,
           entitlementUuid: existing?.uuid ?? null,
           chargedPoints: 0,
-          availablePoints: wallet.availablePoints,
+          availablePoints: wallet?.availablePoints ?? 0,
         };
       }
+
+      // Only a real charge is gated: free and already-owned episodes stay open to everyone.
+      if (!wallet) throw new PointWalletNotFoundException();
+      assertPaidFeatureAllowed(user);
+
+      const fullVideo = await manager.getRepository(ContentVideo)
+        .createQueryBuilder('video')
+        .select('video.id')
+        .where({ contentType: 'EPISODE', contentId: episode.id, kind: 'FULL' })
+        .setLock('pessimistic_read')
+        .limit(1)
+        .getOne();
+      if (!fullVideo) throw new PointEpisodeNotFoundException();
 
       const price = episode.pricePoints;
       if (wallet.availablePoints < price) {
@@ -163,13 +177,11 @@ export class PointService {
     });
   }
 
-  private async findLockedWallet(manager: EntityManager, userId: number) {
-    const wallet = await manager.getRepository(Wallet).findOne({
+  private findLockedWallet(manager: EntityManager, userId: number) {
+    return manager.getRepository(Wallet).findOne({
       where: { userId },
       lock: { mode: 'pessimistic_write' },
     });
-    if (!wallet) throw new PointWalletNotFoundException();
-    return wallet;
   }
 
 }

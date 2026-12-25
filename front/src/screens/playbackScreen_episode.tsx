@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Modal, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, AppState, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
+import { LinearGradient } from 'expo-linear-gradient';
 import Slider from '@react-native-community/slider';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +16,8 @@ import { getDramaContent, type DramaContent } from '@/features/drama/dramaConten
 import { getEpisodePlayback, type EpisodePlayback } from '@/features/playback/episodePlayback';
 import { createWatchProgressTracker, saveWatchProgress } from '@/features/playback/watchProgress';
 import { useUser } from '@/features/user/UserProvider';
+import { usePaidAccess } from '@/features/user/paidAccess';
+import { PaidAccessNotice } from '@/components/PaidAccessNotice';
 import { removeSavedVideo, saveVideo } from '@/features/playback/savedVideos';
 import { useEpisodeSubtitles } from '@/features/playback/useEpisodeSubtitles';
 import { adRewardBusyLabel, useAdReward } from '@/features/economy/useAdReward';
@@ -77,30 +80,31 @@ export function PlaybackScreenEpisode({ id, dramaId }: Props) {
     /></Page>;
   }
 
-  return <PlaybackVideo key={`${user?.uuid ?? 'anonymous'}:${sessionVersion}:${playback.videoUuid}`} id={id} playback={playback} dramaId={dramaId} onBack={back} />;
+  return <PlaybackVideo key={`${user?.uuid ?? 'anonymous'}:${sessionVersion}:${playback.videoUuid}`} id={id} playback={playback} dramaId={dramaId} onBack={back} onRetry={() => setRetryCount((count) => count + 1)} />;
 }
 
-function PlaybackVideo({ id, playback, dramaId, onBack }: {
-  id: string; playback: EpisodePlayback; dramaId?: string; onBack: () => void;
+function PlaybackVideo({ id, playback, dramaId, onBack, onRetry }: {
+  id: string; playback: EpisodePlayback; dramaId?: string; onBack: () => void; onRetry: () => void;
 }) {
   const styles = useStyles();
   const colors = useColors();
   const router = useRouter();
   const {
     isRestoring, sessionVersion, isCurrentSession, user, sessionExpired, points,
-    subtitlesEnabled, setSubtitlesEnabled, preferredSubtitleLanguage, setPreferredSubtitleLanguage,
+    subtitlesEnabled, preferredSubtitleLanguage,
   } = useUser();
   const [isSaved, setIsSaved] = useState(playback.isSaved);
   const [saving, setSaving] = useState(false);
   const [drama, setDrama] = useState<DramaContent | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [lockedEpisode, setLockedEpisode] = useState<DramaContent['episodes'][number] | null>(null);
   const player = useVideoPlayer(playback.url, (videoPlayer) => {
     videoPlayer.currentTime = 0;
     videoPlayer.play();
   });
   const [videoFailed, setVideoFailed] = useState(player.status === 'error');
+  const [buffering, setBuffering] = useState(player.status === 'loading');
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [bottomControlsHeight, setBottomControlsHeight] = useState(0);
   const [isPlaying, setIsPlaying] = useState(player.playing);
   const [position, setPosition] = useState(player.currentTime);
   const [subtitlePositionMs, setSubtitlePositionMs] = useState(Math.max(0, player.currentTime * 1000));
@@ -114,9 +118,6 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
   const savedWriteRevision = useRef(0);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState(player.playbackRate);
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seeking = useRef(false);
   const focused = useRef(true);
   const previousPlaybackTime = useRef<number | null>(null);
@@ -160,27 +161,25 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
 
   const episodes = [...(drama?.episodes ?? [])].sort((first, second) => first.episodeNumber - second.episodeNumber);
   const currentIndex = episodes.findIndex((episode) => episode.uuid === id);
-  const previousEpisode = currentIndex > 0 ? episodes[currentIndex - 1] : null;
-  const nextEpisode = currentIndex >= 0 ? episodes[currentIndex + 1] ?? null : null;
+  const previousEpisode = episodes[currentIndex - 1]?.videoUuid ? episodes[currentIndex - 1] : null;
+  const following = currentIndex >= 0 ? episodes[currentIndex + 1] : undefined;
+  const nextEpisode = following?.videoUuid ? following : null;
 
-  const clearHideTimer = useCallback(() => {
-    if (hideTimer.current) clearTimeout(hideTimer.current);
-    hideTimer.current = null;
-  }, []);
+  // 컨트롤은 재생 중이고 탐색 중이 아닐 때만 4초 뒤 숨긴다. 조작할 때마다 hideRequest를 올려 4초를 다시 센다.
+  const [hideRequest, setHideRequest] = useState(0);
   const showControls = useCallback(() => {
-    clearHideTimer();
     setControlsVisible(true);
-    hideTimer.current = setTimeout(() => setControlsVisible(false), 4000);
-  }, [clearHideTimer]);
+    setHideRequest((count) => count + 1);
+  }, []);
+  useEffect(() => {
+    if (!controlsVisible || !isPlaying || isSeeking) return;
+    const timer = setTimeout(() => setControlsVisible(false), 4000);
+    return () => clearTimeout(timer);
+  }, [controlsVisible, isPlaying, isSeeking, hideRequest]);
   const toggleControls = useCallback(() => {
-    if (controlsVisible) {
-      clearHideTimer();
-      setControlsVisible(false);
-      setSpeedMenuOpen(false);
-    } else {
-      showControls();
-    }
-  }, [clearHideTimer, controlsVisible, showControls]);
+    if (controlsVisible) setControlsVisible(false);
+    else showControls();
+  }, [controlsVisible, showControls]);
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
@@ -216,6 +215,7 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
   }, [player, dramaId, id, playback.videoUuid, isRestoring, sessionVersion, isCurrentSession]));
   useEffect(() => {
     const subscription = player.addListener('statusChange', ({ status }) => {
+      setBuffering(status === 'loading');
       if (status === 'error') setVideoFailed(true);
       if (status === 'readyToPlay') {
         const videoDuration = player.duration;
@@ -243,14 +243,12 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
       if (playingNow) setEnded(false);
     });
     const end = player.addListener('playToEnd', () => setEnded(true));
-    const rate = player.addListener('playbackRateChange', ({ playbackRate: rateNow }) => setPlaybackRate(rateNow));
     return () => {
       previousPlaybackTime.current = null;
       time.remove();
       source.remove();
       playing.remove();
       end.remove();
-      rate.remove();
     };
   }, [player]);
   useEffect(() => {
@@ -321,10 +319,6 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
       tracker.end();
     };
   }, [analyticsSessionId, isFocused, playback.durationMs, player]);
-  useEffect(() => {
-    showControls();
-    return clearHideTimer;
-  }, [clearHideTimer, showControls]);
 
   const formatTime = (seconds: number) => {
     const whole = Math.floor(Math.max(0, seconds));
@@ -363,9 +357,13 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
   const nextLocked = nextEpisode !== null && nextEpisode.pricePoints > 0 && !nextEpisode.isUnlocked;
   const needsCharge = nextLocked && user !== null && points !== null && points < nextEpisode.pricePoints;
   // 포인트가 모자라면 끝 카드에서 바로 광고를 보고 포인트를 받는다. 광고를 쓸 수 없으면 포인트 화면으로 보낸다.
-  const ad = useAdReward(ended && needsCharge);
+  const checkingNext = isFocused && ended && nextLocked && user !== null;
+  const access = usePaidAccess(checkingNext);
+  const nextNeedsAccess = checkingNext && access.status !== 'allowed';
+  const ad = useAdReward(checkingNext && needsCharge && access.status === 'allowed', access.handleError);
   const adBusy = ad.phase !== 'idle';
   const openNext = () => {
+    if (nextNeedsAccess) return;
     if (needsCharge) {
       player.pause();
       if (ad.canWatch) void ad.watch();
@@ -377,10 +375,11 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
   const chargeLabel = adRewardBusyLabel(ad)
     ?? (ad.available && ad.status === 'loading' ? '불러오는 중…'
       : ad.canWatch && ad.offer ? `광고 보고 ${formatPoints(ad.offer.rewardPoints)} 받기` : '포인트 확인하기');
-  const isLastEpisode = currentIndex >= 0 && nextEpisode === null;
+  const isLastEpisode = currentIndex >= 0 && !following;
+  const endTitle = isLastEpisode ? '마지막 화까지 다 봤어요' : following && !nextEpisode ? `${following.episodeNumber}화 준비 중` : null;
   const endNote = nextEpisode
     ? `${playback.episodeNumber}화가 끝났어요. 다음은 ${nextEpisode.episodeNumber}화${episodeName(nextEpisode)}.`
-    : isLastEpisode ? '마지막 화까지 다 봤어요.' : `${playback.episodeNumber}화가 끝났어요.`;
+    : endTitle ? `${endTitle}.` : `${playback.episodeNumber}화가 끝났어요.`;
   const endNoteRef = useRef(endNote);
   endNoteRef.current = endNote;
   useEffect(() => {
@@ -391,14 +390,23 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
     void Share.share({ message: `${drama?.title ? `${drama.title} · ` : ''}${playback.title || `${playback.episodeNumber}화`}` });
   };
 
+  const bufferingIndicator = <ActivityIndicator accessible accessibilityRole="progressbar" accessibilityLabel="영상 불러오는 중" accessibilityState={{ busy: true }} size="large" color={colors.onMedia} />;
+
   return <View style={styles.fullscreen}>
     <StatusBar hidden />
-    {videoFailed ? <View style={styles.error}><EmptyState title="영상을 재생할 수 없어요" description="잠시 후 다시 시도해 주세요." action="뒤로 가기" onAction={onBack} /></View> : <>
+    {/* 다시 시도는 재생 API를 새로 불러 새 URL로 플레이어를 다시 만든다. 계정 변경·401·403·404 처리는 상위 화면이 그대로 맡는다. */}
+    {videoFailed ? <View testID="playback-error" style={styles.error}>
+      <EmptyState title="영상을 재생할 수 없어요" description="잠시 후 다시 시도해 주세요." action="다시 시도" onAction={onRetry} />
+      <Button label="뒤로 가기" variant="secondary" onPress={onBack} style={styles.errorBack} />
+    </View> : <>
       <VideoView player={player} nativeControls={false} contentFit="contain" style={[StyleSheet.absoluteFill, styles.video]} />
-      {subtitleText ? <View pointerEvents="none" style={[styles.subtitleOverlay, { bottom: insets.bottom + 154 }]}>
+      {/* 아래 컨트롤이 보이면 자막을 그 위로 올리고, 숨으면 영상 아래쪽에 둔다. */}
+      {subtitleText ? <View testID="subtitle-overlay" pointerEvents="none" style={[styles.subtitleOverlay, { bottom: controlsVisible && bottomControlsHeight > 0 ? bottomControlsHeight + spacing.xs : insets.bottom + spacing.xl }]}>
         <AppText accessibilityRole="text" style={styles.subtitleText}>{subtitleText}</AppText>
       </View> : null}
       <Pressable style={StyleSheet.absoluteFill} onPress={toggleControls} accessibilityLabel="재생 컨트롤 표시 또는 숨기기" />
+      {/* 버퍼링 중 가운데 버튼이 보이면 그 안의 아이콘을 로딩 표시로 바꾸고, 버튼이 없을 때만 가운데에 따로 띄운다. */}
+      {buffering && !(controlsVisible && !ended) ? <View pointerEvents="none" style={styles.buffering}>{bufferingIndicator}</View> : null}
       {(controlsVisible || ended) && <>
         <View style={[styles.topControls, { paddingTop: insets.top + 6 }]}>
           <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="닫기" style={styles.iconButton}>
@@ -407,26 +415,11 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
           <View style={styles.heading}>
             <AppText style={styles.episodeTitle}>{playback.episodeNumber}화</AppText>
           </View>
-          <Pressable onPress={() => setSpeedMenuOpen((open) => !open)} accessibilityRole="button" accessibilityLabel="재생 속도" style={styles.speedButton}>
-            <AppText weight="semibold" style={styles.speedText}>{playbackRate}x</AppText>
-          </Pressable>
-          <Pressable onPress={() => { setSpeedMenuOpen(false); setSettingsOpen(true); }} accessibilityRole="button" accessibilityLabel="더보기 설정" style={styles.moreButton}>
-            <Icon name="more-horizontal" color={colors.onMedia} size={24} />
-          </Pressable>
         </View>
-        {speedMenuOpen && <View style={[styles.speedMenu, { top: insets.top + 60 }]}>
-          {[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} onPress={() => {
-            player.playbackRate = rate;
-            setSpeedMenuOpen(false);
-            showControls();
-          }} style={styles.speedOption} accessibilityRole="button" accessibilityLabel={`${rate}배속`}>
-            <AppText style={[styles.speedOptionText, playbackRate === rate && styles.activeSpeed]}>{rate}x</AppText>
-          </Pressable>)}
-        </View>}
         <View style={[styles.sideActions, ended && styles.sideActionsAboveEndCard]}>
           <Pressable disabled={isRestoring || saving} onPress={() => void toggleSaved()} accessibilityRole="button" accessibilityLabel="저장" accessibilityState={{ disabled: isRestoring || saving, busy: saving, selected: isSaved }} style={styles.sideAction}>
-            <Icon name="bookmark" color={isSaved ? colors.lavender : colors.onMedia} />
-            <AppText style={[styles.actionLabel, isSaved && styles.savedLabel]}>저장</AppText>
+            <Icon name="bookmark" color={colors.onMedia} />
+            <AppText weight={isSaved ? 'bold' : 'regular'} style={styles.actionLabel}>저장</AppText>
           </Pressable>
           {savedError ? <AppText accessibilityRole="alert" style={styles.actionLabel}>{getErrorMessage(savedError)}</AppText> : null}
           {dramaId ? <Pressable onPress={openEpisodes} accessibilityRole="button" accessibilityLabel="전체 회차" style={styles.sideAction}>
@@ -442,14 +435,17 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
           style={styles.playPause}
           accessibilityRole="button"
           accessibilityLabel={isPlaying ? '일시정지' : '재생'}
+          accessibilityState={{ busy: buffering }}
           onPress={() => {
             if (isPlaying) player.pause(); else player.play();
             showControls();
           }}
         >
-          <Icon name={isPlaying ? 'pause' : 'play'} size={34} color={colors.onMedia} />
+          {buffering ? bufferingIndicator : <Icon name={isPlaying ? 'pause' : 'play'} size={34} color={colors.onMedia} />}
         </Pressable>}
-        <View style={[styles.bottomControls, { paddingBottom: insets.bottom + 12 }]}>
+        {/* 아래 35%만 투명에서 검정으로 어두워져 그림 위 글자를 읽게 한다. */}
+        <LinearGradient pointerEvents="none" colors={['transparent', colors.mediaBack, colors.night]} locations={[0, 0.45, 1]} style={styles.bottomShade} />
+        <View testID="playback-bottom-controls" onLayout={(event) => setBottomControlsHeight(event.nativeEvent.layout.height)} style={[styles.bottomControls, { paddingBottom: insets.bottom + spacing.sm }]}>
           {ended ? <View style={styles.endCard} accessibilityLabel={`${playback.episodeNumber}화 끝`}>
             <AppText style={styles.endCaption}>{playback.episodeNumber}화 끝</AppText>
             {nextEpisode ? <>
@@ -459,15 +455,15 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
                 {[`${nextEpisode.episodeNumber}화`, formatPoints(nextEpisode.pricePoints), user !== null && points !== null ? `내 포인트 ${formatPoints(points)}` : null].filter(Boolean).join(' · ')}
               </AppText> : null}
               {/* TODO(backend): 엿보기 재생이 생기면 잠긴 다음 화에 "3초 엿보기" 보조 버튼을 덧붙인다. */}
-              <Button
+              {nextNeedsAccess ? <View style={styles.endAccess}><PaidAccessNotice access={access} /></View> : <Button
                 label={!nextLocked ? `${nextEpisode.episodeNumber}화 보기` : needsCharge ? chargeLabel : `${formatPoints(nextEpisode.pricePoints)}로 ${nextEpisode.episodeNumber}화 열기`}
                 disabled={needsCharge && (adBusy || (ad.available && ad.status === 'loading'))}
                 onPress={openNext}
                 style={styles.endPrimary}
-              />
+              />}
               {needsCharge && ad.error ? <AppText accessibilityRole="alert" style={styles.endLine}>{getErrorMessage(ad.error)}</AppText> : null}
             </> : <>
-              {isLastEpisode ? <AppText weight="bold" accessibilityRole="header" style={styles.endTitle}>마지막 화까지 다 봤어요</AppText> : null}
+              {endTitle ? <AppText weight="bold" accessibilityRole="header" style={styles.endTitle}>{endTitle}</AppText> : null}
               {/* TODO(backend): 순위 데이터가 생기면 아직 시작하지 않은 작품 하나를 "다음으로 볼 작품"으로 제안한다. */}
               <Pressable onPress={replay} accessibilityRole="button" accessibilityLabel="처음부터 다시 보기" style={styles.endAction}>
                 <Icon name="rotate-ccw" size={17} color={colors.onMedia} />
@@ -501,14 +497,13 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
             maximumValue={Math.max(duration, 1)}
             value={position}
             disabled={duration <= 0}
-            minimumTrackTintColor={colors.lavender}
+            minimumTrackTintColor={colors.onMedia}
             maximumTrackTintColor={colors.mediaTrack}
-            thumbTintColor={colors.lavender}
+            thumbTintColor={colors.onMedia}
             onSlidingStart={() => {
               seeking.current = true;
               setIsSeeking(true);
               previousPlaybackTime.current = null;
-              clearHideTimer();
             }}
             onValueChange={setPosition}
             onSlidingComplete={(value) => {
@@ -524,53 +519,6 @@ function PlaybackVideo({ id, playback, dramaId, onBack }: {
         </View>
       </>}
     </>}
-    <Modal visible={settingsOpen} transparent animationType="fade" onRequestClose={() => setSettingsOpen(false)} statusBarTranslucent>
-      <View style={styles.settingsBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => setSettingsOpen(false)} accessibilityRole="button" accessibilityLabel="더보기 메뉴 닫기" />
-        <View style={styles.settingsDialog} accessibilityRole="alert" accessibilityLabel="재생 설정">
-          <View style={styles.settingsHeader}>
-            <AppText weight="bold" style={styles.settingsTitle}>재생 설정</AppText>
-            <Pressable onPress={() => setSettingsOpen(false)} accessibilityRole="button" accessibilityLabel="닫기" style={styles.settingsClose}><Icon name="x" color={colors.muted} /></Pressable>
-          </View>
-          <View style={styles.settingsRow}>
-            <View style={styles.settingsCopy}>
-              <AppText weight="semibold">자막 표시</AppText>
-              <AppText style={styles.settingsNote}>
-                {subtitleState.status === 'loading' ? '자막을 불러오는 중이에요'
-                  : subtitleState.status === 'unavailable' ? '제공되는 자막이 없어요'
-                    : subtitleState.status === 'error' ? '자막을 불러오지 못했어요' : '언어를 선택해 주세요.'}
-              </AppText>
-            </View>
-            <Switch
-              accessibilityRole="switch"
-              accessibilityLabel="자막 표시"
-              disabled={subtitleState.status !== 'ready'}
-              value={subtitlesEnabled}
-              onValueChange={setSubtitlesEnabled}
-            />
-          </View>
-          {subtitleTracks.length > 0 ? <View style={styles.subtitleLanguages}>
-            {subtitleTracks.map((track) => {
-              const selected = track.languageCode === selectedSubtitle?.languageCode;
-              const label = track.languageCode === 'ko' ? '한국어' : track.languageCode === 'en' ? 'English' : track.languageCode;
-              return <Pressable
-                key={track.languageCode}
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                accessibilityState={{ selected }}
-                onPress={() => setPreferredSubtitleLanguage(track.languageCode)}
-                style={[styles.subtitleLanguage, selected && styles.selectedSubtitleLanguage]}
-              ><AppText style={styles.subtitleLanguageText}>{label}</AppText></Pressable>;
-            })}
-          </View> : null}
-          <View style={[styles.settingsRow, styles.lastSettingsRow]}>
-            <View style={styles.settingsCopy}><AppText weight="semibold">신고</AppText><AppText style={styles.settingsNote}>신고 기능을 준비하고 있어요.</AppText></View>
-            <AppText style={styles.settingsDisabled}>준비 중</AppText>
-          </View>
-          <Button label="닫기" variant="secondary" onPress={() => setSettingsOpen(false)} style={styles.settingsDismiss} />
-        </View>
-      </View>
-    </Modal>
     <EpisodeUnlockDialog
       episode={lockedEpisode}
       dramaTitle={drama?.title ?? '작품'}
@@ -598,59 +546,42 @@ const episodeName = (episode: DramaContent['episodes'][number]) =>
 const useStyles = createThemedStyles((colors) => ({
   fullscreen: { flex: 1, backgroundColor: colors.night, justifyContent: 'center' },
   video: { width: '100%', height: '100%' },
-  error: { flex: 1, justifyContent: 'center', padding: 22 },
-  topControls: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 18, backgroundColor: colors.mediaScrim },
-  iconButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  heading: { flex: 1, gap: 1 },
-  episodeTitle: { color: colors.onMediaMuted, fontSize: 11 },
-  speedButton: { minWidth: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  speedText: { color: colors.onMedia, fontSize: 13 },
-  moreButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  speedMenu: { position: 'absolute', right: 17, zIndex: 5, backgroundColor: colors.night, borderRadius: 12, padding: 5 },
-  speedOption: { minWidth: 68, minHeight: 38, alignItems: 'center', justifyContent: 'center' },
-  speedOptionText: { color: colors.onMedia, fontSize: 13 },
-  activeSpeed: { color: colors.lavender },
-  sideActions: { position: 'absolute', right: 15, bottom: 190, alignItems: 'center', gap: 19 },
-  sideAction: { minWidth: 50, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  // 재생기 바탕은 늘 검정이라, 오류 안내는 테마 바탕 위에 둬야 라이트 모드 글자가 보인다.
+  error: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: colors.background },
+  errorBack: { marginTop: spacing.sm },
+  buffering: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  topControls: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingBottom: spacing.md, backgroundColor: colors.mediaScrim },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  heading: { flex: 1 },
+  episodeTitle: { color: colors.onMediaMuted, ...textSizes.label14 },
+  sideActions: { position: 'absolute', right: spacing.md, bottom: 190, alignItems: 'center', gap: spacing.md },
+  sideAction: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: spacing.xxs },
   sideActionsAboveEndCard: { bottom: 320 },
-  actionLabel: { color: colors.onMedia, fontSize: 10, lineHeight: 14 },
-  savedLabel: { color: colors.lavender },
+  // 밝은 장면 위에서도 읽히도록 옆 버튼 글자에 그림자를 둔다.
+  actionLabel: { color: colors.onMedia, ...textSizes.badge11, textShadowColor: colors.mediaShadow, textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
   playPause: { alignSelf: 'center', width: 68, height: 68, borderRadius: 34, backgroundColor: colors.mediaScrim, alignItems: 'center', justifyContent: 'center' },
-  bottomControls: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 20, paddingTop: 25, backgroundColor: colors.mediaScrim },
-  studio: { color: colors.onMediaMuted, fontSize: 12, lineHeight: 18 },
-  bottomTitleButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  bottomTitle: { flex: 1, color: colors.onMedia, fontSize: 21, lineHeight: 28 },
+  bottomShade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: '35%' },
+  bottomControls: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: spacing.md, paddingTop: spacing.lg },
+  studio: { color: colors.onMediaMuted, ...textSizes.caption12 },
+  bottomTitleButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+  bottomTitle: { flex: 1, color: colors.onMedia, ...textSizes.body18 },
   episodeInfo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  episodeText: { color: colors.onMedia, fontSize: 12 },
-  time: { color: colors.onMedia, fontSize: 12, fontVariant: ['tabular-nums'] },
-  episodeNavigation: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
-  episodeButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.sm, backgroundColor: colors.mediaFill, borderWidth: 1, borderColor: colors.mediaLine, borderRadius: radius.pill },
+  episodeText: { color: colors.onMedia, ...textSizes.caption12 },
+  time: { color: colors.onMedia, ...textSizes.caption12, fontVariant: ['tabular-nums'] },
+  episodeNavigation: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.sm },
+  episodeButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.sm, backgroundColor: colors.mediaFill, borderWidth: 1, borderColor: colors.mediaLine, borderRadius: radius.pill },
   disabledEpisodeButton: { opacity: 0.38 },
-  episodeButtonText: { color: colors.onMediaMuted, fontSize: 12 },
-  slider: { width: '100%', height: 34, marginTop: 2 },
+  episodeButtonText: { color: colors.onMediaMuted, ...textSizes.caption12 },
+  slider: { width: '100%', height: 44 },
   endCard: { marginBottom: spacing.xs },
   endCaption: { color: colors.onMediaMuted, ...textSizes.caption12 },
   endTitle: { marginTop: spacing.xxs, color: colors.onMedia, ...textSizes.body18 },
   endLine: { marginTop: spacing.xxs, color: colors.onMedia, ...textSizes.label14 },
   endCost: { marginTop: spacing.xs, color: colors.onMediaMuted, fontVariant: ['tabular-nums'], ...textSizes.caption12 },
+  endAccess: { marginTop: spacing.sm, padding: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surface },
   endPrimary: { marginTop: spacing.md },
   endAction: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, marginTop: spacing.md, borderWidth: 1, borderColor: colors.mediaLine, borderRadius: radius.pill, backgroundColor: colors.mediaFill },
   endActionText: { color: colors.onMedia, ...textSizes.label14 },
-  settingsBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 22, backgroundColor: colors.backdrop },
-  settingsDialog: { width: '100%', maxWidth: 420, padding: 22, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 20, borderCurve: 'continuous' },
-  settingsHeader: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  settingsTitle: { fontSize: 20, lineHeight: 28 },
-  settingsClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  settingsRow: { minHeight: 70, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  subtitleLanguages: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  subtitleLanguage: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: colors.border },
-  selectedSubtitleLanguage: { borderColor: colors.accent, backgroundColor: colors.elevated },
-  subtitleLanguageText: { fontSize: 12 },
-  subtitleOverlay: { position: 'absolute', left: 20, right: 20, alignItems: 'center', justifyContent: 'center' },
-  subtitleText: { maxWidth: '100%', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.mediaBack, color: colors.onMedia, fontSize: 17, lineHeight: 24, textAlign: 'center' },
-  lastSettingsRow: { borderBottomWidth: 0 },
-  settingsCopy: { flex: 1, gap: 3 },
-  settingsNote: { color: colors.muted, fontSize: 11, lineHeight: 16 },
-  settingsDisabled: { color: colors.muted, fontSize: 11 },
-  settingsDismiss: { marginTop: 10 },
+  subtitleOverlay: { position: 'absolute', left: spacing.md, right: spacing.md, alignItems: 'center', justifyContent: 'center' },
+  subtitleText: { maxWidth: '100%', paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs, borderRadius: radius.sm, overflow: 'hidden', backgroundColor: colors.mediaBack, color: colors.onMedia, ...textSizes.body18, textAlign: 'center' },
 }));

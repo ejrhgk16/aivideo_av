@@ -44,13 +44,13 @@ export class AnalyticsEventController {
       return new HttpException('Too many analytics requests', HttpStatus.TOO_MANY_REQUESTS);
     };
     const now = Date.now();
-    const ipRetryAfter = this.ipLimiter.hit(clientIp(request), now);
+    const ipRetryAfter = await this.ipLimiter.hit(clientIp(request), now);
     if (ipRetryAfter > 0) throw tooMany(ipRetryAfter);
 
     const batch = parseBatch(body);
     if (batch === null) throw new BadRequestException('Invalid analytics event batch');
 
-    const installRetryAfter = this.installLimiter.hit(batch.installId, now);
+    const installRetryAfter = await this.installLimiter.hit(batch.installId, now);
     if (installRetryAfter > 0) throw tooMany(installRetryAfter);
 
     await this.analyticsEventService.record(batch, new Date(now));

@@ -1,11 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-
-type Window = { failures: number; resetAt: number };
+import {
+  createRateLimitStore,
+  type RateLimitStore,
+} from '../common/http/rateLimitStore.js';
 
 const defaults = {
   LOGIN_MAX_FAILURES: 5,
   LOGIN_IP_MAX_FAILURES: 20,
+  LOGIN_ACCOUNT_MAX_FAILURES: 20,
   LOGIN_FAILURE_WINDOW_SECONDS: 900,
 } as const;
 
@@ -13,83 +16,100 @@ function readLimit(config: ConfigService, name: keyof typeof defaults): number {
   const raw = config.get<string>(name)?.trim();
   if (!raw) return defaults[name];
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a positive integer.`);
+  if (!Number.isInteger(value) || value < 1)
+    throw new Error(`${name} must be a positive integer.`);
   return value;
 }
 
 /**
- * Counts failed password logins per (IP + loginId) and per IP in a fixed window from the first failure.
- * State lives in this process only; several API instances need a shared store (for example Redis).
+ * Counts failed password logins per (IP + loginId), per IP, and per loginId across all IPs (so guesses spread over
+ * many addresses still stop), each in a fixed window from the first failure.
+ * With `REDIS_URL` the counters are shared by every API instance; without it they live in this process
+ * (see createRateLimitStore).
  */
 @Injectable()
-export class LoginAttemptLimiter {
-  private readonly windows = new Map<string, Window>();
+export class LoginAttemptLimiter implements OnModuleDestroy {
   private readonly maxFailures: number;
   private readonly ipMaxFailures: number;
+  private readonly accountMaxFailures: number;
   private readonly windowMs: number;
+  private readonly store: RateLimitStore;
 
   constructor(config: ConfigService) {
     this.maxFailures = readLimit(config, 'LOGIN_MAX_FAILURES');
     this.ipMaxFailures = readLimit(config, 'LOGIN_IP_MAX_FAILURES');
+    this.accountMaxFailures = readLimit(config, 'LOGIN_ACCOUNT_MAX_FAILURES');
     this.windowMs = readLimit(config, 'LOGIN_FAILURE_WINDOW_SECONDS') * 1000;
-  }
-
-  /** Seconds until this IP + loginId may try again; 0 when the attempt is allowed. */
-  retryAfterSeconds(ip: string, loginId: string, now = Date.now()): number {
-    const blockedUntil = Math.max(
-      this.blockedUntil(accountKey(ip, loginId), this.maxFailures, now),
-      this.blockedUntil(ipKey(ip), this.ipMaxFailures, now),
+    this.store = createRateLimitStore(
+      config.get<string>('REDIS_URL'),
+      'ratelimit:login:',
     );
-    return blockedUntil > now ? Math.ceil((blockedUntil - now) / 1000) : 0;
   }
 
   /**
-   * Counts the attempt as a failure before the password is checked, so parallel guesses
-   * cannot all pass the limit while scrypt runs. Settle it with recordSuccess or cancelAttempt.
+   * Counts the attempt as a failure before the password is checked, so parallel guesses (also on other instances)
+   * cannot all pass the limit while scrypt runs. Resolves 0 when counted; otherwise the seconds until this
+   * IP + loginId may try again, and nothing is counted. Settle a counted attempt with recordSuccess or cancelAttempt.
    */
-  recordAttempt(ip: string, loginId: string, now = Date.now()): void {
-    if (this.windows.size > 10_000) this.removeExpired(now);
-    for (const key of [accountKey(ip, loginId), ipKey(ip)]) {
-      const window = this.windows.get(key);
-      if (window && window.resetAt > now) window.failures += 1;
-      else this.windows.set(key, { failures: 1, resetAt: now + this.windowMs });
-    }
+  async reserveAttempt(
+    ip: string,
+    loginId: string,
+    now = Date.now(),
+  ): Promise<number> {
+    // The loginId-wide key has its own hash tag (it spans IPs), so it is a second script call. It is counted first and
+    // given back when the IP keys refuse, so a refused attempt is never counted anywhere.
+    const accountWait = await this.store.consume(
+      [{ key: loginIdKey(loginId), limit: this.accountMaxFailures }],
+      this.windowMs,
+      now,
+    );
+    if (accountWait > 0) return accountWait;
+    const ipWait = await this.store.consume(
+      [
+        { key: accountKey(ip, loginId), limit: this.maxFailures },
+        { key: ipKey(ip), limit: this.ipMaxFailures },
+      ],
+      this.windowMs,
+      now,
+    );
+    if (ipWait > 0) await this.store.release([loginIdKey(loginId)], now);
+    return ipWait;
   }
 
-  /** A successful login resets its (IP + loginId) counter and is not counted against the IP. */
-  recordSuccess(ip: string, loginId: string): void {
-    this.windows.delete(accountKey(ip, loginId));
-    this.uncount(ipKey(ip));
+  /**
+   * A successful login resets its (IP + loginId) counter and is not counted against the IP or the loginId. The
+   * loginId-wide counter keeps the other failures: one success from the owner does not clear guesses from elsewhere.
+   */
+  async recordSuccess(
+    ip: string,
+    loginId: string,
+    now = Date.now(),
+  ): Promise<void> {
+    await this.store.reset([accountKey(ip, loginId)]);
+    await this.store.release([ipKey(ip)], now);
+    await this.store.release([loginIdKey(loginId)], now);
   }
 
   /** For errors that are not a credential failure (for example the DB is down). */
-  cancelAttempt(ip: string, loginId: string): void {
-    this.uncount(accountKey(ip, loginId));
-    this.uncount(ipKey(ip));
+  async cancelAttempt(ip: string, loginId: string, now = Date.now()): Promise<void> {
+    await this.store.release([accountKey(ip, loginId), ipKey(ip)], now);
+    await this.store.release([loginIdKey(loginId)], now);
   }
 
-  private uncount(key: string): void {
-    const window = this.windows.get(key);
-    if (window && window.failures > 0) window.failures -= 1;
-  }
-
-  private blockedUntil(key: string, limit: number, now: number): number {
-    const window = this.windows.get(key);
-    if (!window || window.resetAt <= now) return 0;
-    return window.failures >= limit ? window.resetAt : 0;
-  }
-
-  private removeExpired(now: number): void {
-    for (const [key, window] of this.windows) {
-      if (window.resetAt <= now) this.windows.delete(key);
-    }
+  onModuleDestroy(): Promise<void> {
+    return this.store.close();
   }
 }
 
+// `{ip}` is a Redis hash tag: both keys of one attempt land in the same Cluster slot, so one script can touch them.
 function accountKey(ip: string, loginId: string): string {
-  return `account:${ip}:${loginId.trim().toLowerCase()}`;
+  return `account:{${ip}}:${loginId.trim().toLowerCase()}`;
+}
+
+function loginIdKey(loginId: string): string {
+  return `loginid:{${loginId.trim().toLowerCase()}}`;
 }
 
 function ipKey(ip: string): string {
-  return `ip:${ip}`;
+  return `ip:{${ip}}`;
 }

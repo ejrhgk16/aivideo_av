@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text } from 'react-native';
-import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { Stack } from 'expo-router';
 import { renderRouter, testRouter } from 'expo-router/testing-library';
 import { getDramaContent, getDramaList, getGenres, type DramaContent, type DramaListPage, type DramaSummary, type GenreSummary } from '@/features/drama/dramaContent';
@@ -189,6 +189,25 @@ test('orders Today sections and opens each section target', async () => {
   view.unmount();
 });
 
+test('TOP 3 cards show genre with free episodes, hide a zero free count, and mark only first place', async () => {
+  const requests = setupRequests();
+  withCollections({
+    EDITORIAL_TOP_3: [collectionDrama('top-1', '일위 작품', 1), { ...collectionDrama('top-2', '이위 작품', 2), freeEpisodeCount: 0 }],
+  });
+  const view = renderHome();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  await resolvePage(requests[0], page([], 1, false));
+
+  const firstCard = await screen.findByRole('button', { name: '1위 일위 작품 작품 소개' });
+  const secondCard = screen.getByRole('button', { name: '2위 이위 작품 작품 소개' });
+  expect(within(firstCard).getByText('로맨스 · 1화 무료')).toBeOnTheScreen();
+  expect(within(secondCard).getByText('로맨스')).toBeOnTheScreen();
+  expect(within(secondCard).queryByText(/화 무료/)).toBeNull();
+  expect(within(firstCard).getByTestId('top-rank-accent')).toBeOnTheScreen();
+  expect(within(secondCard).queryByTestId('top-rank-accent')).toBeNull();
+  view.unmount();
+});
+
 test('hides Continue Watching without history and does not request history for anonymous users', async () => {
   const requests = setupRequests();
   const anonymous = renderHome(session(1, false, null));
@@ -217,6 +236,8 @@ test('TOP 3 전체보기 switches to the Ranking tab without a visible tab title
 
 test.each([
   ['no progress on a free first episode', [episode(1), episode(2)], '1화 무료로 보기', '/episode/ep-1?dramaId=hero-1'],
+  ['a missing first video', [episode(1, { videoUuid: null }), episode(2)], '작품 소개 보기', '/drama/hero-1'],
+  ['a missing paid next video', [episode(1, { watchProgress: progress(true, '2026-11-01T00:00:00Z') }), episode(2, { videoUuid: null }), episode(3)], '작품 소개 보기', '/drama/hero-1'],
   ['an unfinished episode', [episode(1, { watchProgress: progress(true, '2026-11-01T00:00:00Z') }), episode(2, { isUnlocked: true, watchProgress: progress(false, '2026-11-02T00:00:00Z') })], '2화 이어보기', '/episode/ep-2?dramaId=hero-1'],
   ['a completed episode with a free next one', [episode(1, { watchProgress: progress(true, '2026-11-01T00:00:00Z') }), episode(2, { pricePoints: 0 })], '2화 보기', '/episode/ep-2?dramaId=hero-1'],
   ['the last episode completed', [episode(1), episode(2, { isUnlocked: true, watchProgress: progress(true, '2026-11-01T00:00:00Z') })], '2화 다시 보기', '/episode/ep-2?dramaId=hero-1'],
@@ -384,4 +405,97 @@ test('genre fetch failure does not discard catalog and can be retried independen
   await userEvent.setup().press(screen.getByRole('button', { name: '다시 시도' }));
   expect(await screen.findByRole('button', { name: '액션 작품 찾기' })).toBeOnTheScreen();
   view.unmount();
+});
+
+const collectionCalls = (code: string) => jest.mocked(getHomeCollection).mock.calls.filter(([called]) => called === code).length;
+
+test('featured and TOP 3 collection failures each offer a retry that recovers the section', async () => {
+  const requests = setupRequests();
+  const failOnce = new Set(['HOME_FEATURED', 'EDITORIAL_TOP_3']);
+  jest.mocked(getHomeCollection).mockImplementation(async (code) => {
+    if (failOnce.delete(code)) throw new Error('offline');
+    const dramas = code === 'HOME_FEATURED' ? [collectionDrama('hero-1', '대표 작품')]
+      : code === 'EDITORIAL_TOP_3' ? [collectionDrama('top-1', '일위 작품')] : [];
+    return { ...emptyCollection(code), dramas };
+  });
+  const view = renderHome();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  await resolvePage(requests[0], page([], 1, false));
+  expect(await screen.findByText('추천 작품을 불러오지 못했어요')).toBeOnTheScreen();
+  expect(screen.getByText('TOP 3을 불러오지 못했어요')).toBeOnTheScreen();
+  expect(screen.getAllByRole('button', { name: '다시 시도' })).toHaveLength(2);
+
+  await userEvent.setup().press(screen.getAllByRole('button', { name: '다시 시도' })[0]);
+  expect(await screen.findByRole('button', { name: '대표 작품 작품 소개' })).toBeOnTheScreen();
+  expect(collectionCalls('HOME_FEATURED')).toBe(2);
+  expect(collectionCalls('EDITORIAL_TOP_3')).toBe(1);
+
+  await userEvent.setup().press(screen.getByRole('button', { name: '다시 시도' }));
+  expect(await screen.findByRole('button', { name: '1위 일위 작품 작품 소개' })).toBeOnTheScreen();
+  expect(collectionCalls('EDITORIAL_TOP_3')).toBe(2);
+  expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
+  view.unmount();
+});
+
+test('a collection retry answered after an account change does not replace the current section', async () => {
+  const requests = setupRequests();
+  const featuredRequests: Deferred<HomeCollection>[] = [];
+  jest.mocked(getHomeCollection).mockImplementation((code) => {
+    if (code !== 'HOME_FEATURED') return Promise.resolve(emptyCollection(code));
+    const request = deferred<HomeCollection>();
+    featuredRequests.push(request);
+    return request.promise;
+  });
+  const view = renderHome();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  await resolvePage(requests[0], page([], 1, false));
+  await act(async () => { featuredRequests[0].reject(new Error('offline')); try { await featuredRequests[0].promise; } catch {} });
+  await userEvent.setup().press(await screen.findByRole('button', { name: '다시 시도' }));
+  expect(featuredRequests).toHaveLength(2);
+
+  view.setSession(session(2));
+  await waitFor(() => expect(featuredRequests).toHaveLength(3));
+  await waitFor(() => expect(requests).toHaveLength(2));
+  await resolvePage(requests[1], page([], 1, false));
+  await act(async () => { featuredRequests[1].resolve({ ...emptyCollection('HOME_FEATURED'), dramas: [collectionDrama('stale', '이전 계정 대표')] }); await featuredRequests[1].promise; });
+  await act(async () => { featuredRequests[2].resolve({ ...emptyCollection('HOME_FEATURED'), dramas: [collectionDrama('hero-2', '현재 대표')] }); await featuredRequests[2].promise; });
+  expect(await screen.findByRole('button', { name: '현재 대표 작품 소개' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '이전 계정 대표 작품 소개' })).toBeNull();
+  view.unmount();
+});
+
+test('hero meta hides the free range when a featured drama has no free episodes', async () => {
+  const requests = setupRequests();
+  withCollections({ HOME_FEATURED: [
+    { ...collectionDrama('hero-1', '유료 대표'), freeEpisodeCount: 0 },
+    { ...collectionDrama('hero-2', '무료 대표', 2), freeEpisodeCount: 2 },
+  ] });
+  const view = renderHome();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  await resolvePage(requests[0], page([], 1, false));
+  expect(await screen.findByRole('button', { name: '유료 대표 작품 소개' })).toBeOnTheScreen();
+  expect(screen.queryByText(/화까지 무료/)).toBeNull();
+  await userEvent.setup().press(screen.getByRole('button', { name: '무료 대표 대표 작품으로 보기, 2편 중 2번째' }));
+  expect(screen.getByText(/2화까지 무료/)).toBeOnTheScreen();
+  view.unmount();
+});
+
+test('campaign banner appears only with a campaign image and opens the romance search', async () => {
+  const requests = setupRequests();
+  const view = renderHome();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  await resolvePage(requests[0], page([first], 1, false));
+  expect(await screen.findByRole('button', { name: '첫 작품 작품 소개' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '로맨스 만나기' })).toBeNull();
+  view.unmount();
+
+  const campaignRequests = setupRequests();
+  const campaignDrama = collectionDrama('campaign-1', '캠페인 작품');
+  withCollections({ HOME_CAMPAIGN: [{ ...campaignDrama, imageUrls: { ...campaignDrama.imageUrls, campaigns: ['https://cdn.example.test/campaign.webp'] } }] });
+  const campaignView = renderHome();
+  await waitFor(() => expect(campaignRequests).toHaveLength(1));
+  await resolvePage(campaignRequests[0], page([first], 1, false));
+  await userEvent.setup().press(await screen.findByRole('button', { name: '로맨스 만나기' }));
+  await waitFor(() => expect(campaignView.getPathnameWithParams()).toBe('/search?genre=ROMANCE'));
+  campaignView.unmount();
 });

@@ -43,6 +43,6 @@ const useStyles = createThemedStyles((colors) => ({
   pointsPill: { minHeight: 40, paddingHorizontal: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.pill, borderCurve: 'continuous' },
   balance: { ...textSizes.label14 },
   // 노른자 노랑의 유일한 장식 예외: 헤더 포인트 알약의 동전 기호.
-  pointSymbol: { width: 17, height: 17, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: colors.yolk },
-  pointText: { color: colors.onYolk, fontSize: 11, lineHeight: 15 },
+  pointSymbol: { width: 17, height: 17, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: colors.coin },
+  pointText: { color: colors.onCoin, fontSize: 11, lineHeight: 15 },
 }));

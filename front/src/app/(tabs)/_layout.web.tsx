@@ -18,7 +18,7 @@ export default function WebTabLayout() {
     headerShown: false,
     tabBarActiveTintColor: colors.accent,
     tabBarInactiveTintColor: colors.muted,
-    tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border, height: 72, paddingTop: 7, paddingBottom: 9 },
+    tabBarStyle: { backgroundColor: colors.background, borderTopColor: colors.border, height: 72, paddingTop: 7, paddingBottom: 9 },
     tabBarLabelStyle: { fontFamily: typography.medium, fontSize: 11 },
   }}>
     {tabs.map(tab => <Tabs.Screen name={tab.name} key={tab.name} options={{ title: tab.label, tabBarAccessibilityLabel: `${tab.label} 탭`, tabBarIcon: ({ focused }) => <Icon name={tab.icon} color={focused ? colors.accent : colors.muted} size={22} /> }} />)}

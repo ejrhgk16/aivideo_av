@@ -185,8 +185,8 @@
 - 한 요청의 이벤트는 50개까지다. 본문이 서버의 JSON 크기 한도를 넘으면 `HTTP_PAYLOAD_TOO_LARGE`(413)다.
 - 같은 `installId`의 요청이 1분에 30회를 넘으면 `HTTP_TOO_MANY_REQUESTS`(429)와 `Retry-After`(초) 헤더다(제안값). 창은 그 키의 첫 요청부터 1분인 고정 창이다. 정상 앱은 10~15초마다 한 번과 화면 전환 때 보내므로 이 한도에 닿지 않는다. 이 한도는 정상 앱의 전송 폭주를 막는 것이며 위조 방지가 아니다. 설치 ID는 앱이 정하는 값이라 요청마다 바꾸면 이 한도와 30분 노출 중복 제거, 30초 병합, 동시 재생 제외를 모두 피할 수 있다.
 - 위조 반복은 클라이언트 IP 기준으로 막는다. 같은 IP의 이 API 요청이 1분에 300회를 넘으면 429다(제안값). IP 한도를 먼저 세고, 묶음 형식(400)을 확인한 뒤 설치 ID 한도를 센다. 인증 실패(401)는 세지 않는다. 세션 발급은 [재생 세션 ID 발급](#재생-세션-id-발급)의 IP 한도를 따른다.
-- IP는 요청 제한 카운터에서만 잠깐 쓰고 저장하지 않는다. 서버는 Express `trust proxy`를 환경 변수 `TRUST_PROXY`로 정한다. 배포 플랫폼이 아직 정해지지 않아 기본값은 `false`(직접 연결한 주소를 쓰고 위조할 수 있는 `X-Forwarded-For`를 무시)다. 로드밸런서 뒤에 배포하면 모든 요청이 그 주소로 보여 IP 한도를 모두가 함께 쓰게 되므로, 운영은 신뢰할 프록시 수(예: `1`)나 프록시 주소 목록을 넣어야 한다. `true`는 클라이언트가 정한 값을 믿게 되므로 서버가 시작을 거부한다([백엔드 README](../../../back/README.md#환경실행)).
-- 1단계 카운터는 로그인 시도 제한과 같이 서버 인스턴스 메모리에 둔다. 백엔드가 여러 인스턴스로 실행되면([인증 방식](../00-overview/authentication.md)) 인스턴스마다 따로 세므로 실제 한도는 인스턴스 수만큼 커진다. 공유 저장소 카운터나 배포 플랫폼의 요청 제한은 3단계에서 정한다.
+- IP는 요청 제한 카운터에서만 잠깐 쓰고 저장하지 않는다. 서버는 Express `trust proxy`를 환경 변수 `TRUST_PROXY`로 정한다. 로컬 개발에서 비우면 `false`(직접 연결한 주소를 쓰고 위조할 수 있는 `X-Forwarded-For`를 무시)다. 로드밸런서 뒤에 배포하면 모든 요청이 그 주소로 보여 IP 한도를 모두가 함께 쓰게 되므로, 운영(`development`·`test` 밖)은 신뢰할 프록시 수(예: `1`)나 프록시 주소 목록이 없으면 서버가 시작하지 않는다. `true`는 클라이언트가 정한 값을 믿게 되므로 서버가 시작을 거부한다([백엔드 README](../../../back/README.md#환경실행)).
+- 1단계 카운터는 서버 인스턴스 메모리에 둔다(`REDIS_URL`은 로그인 시도 제한에만 쓰며 이 한도는 바꾸지 않는다). 백엔드가 여러 인스턴스로 실행되면([인증 방식](../00-overview/authentication.md)) 인스턴스마다 따로 세므로 실제 한도는 인스턴스 수만큼 커진다. 공유 저장소 카운터나 배포 플랫폼의 요청 제한은 3단계에서 정한다.
 - 통신사 망처럼 여러 사용자가 한 IP를 함께 쓰면 정상 사용자도 IP 한도에 닿을 수 있다. IP 한도 값은 운영 트래픽을 보고 다시 정한다.
 
 ### 204 Response
@@ -244,7 +244,7 @@
 
 - 재생 API: `back/src/content/publicCatalogService.ts`가 권한 검사·서명 뒤 `PlaybackSessionService.issue`(analytics 모듈)로 세션을 만든다. content 모듈이 analytics 모듈을 import하며 analytics는 content를 import하지 않는다([ARCHITECTURE.md](../../ARCHITECTURE.md)). [회차 재생 API](../04-playback/episodes.md) 문서에 `playbackSessionId`를 반영했다.
 - 수집 API: `back/src/analytics/analyticsEventController.ts`(한도·형식), `analyticsEvents.ts`(검증·시계 보정, 순수 함수), `analyticsEventService.ts`(세션 행 UPDATE 한 문).
-- 요청 제한: `back/src/analytics/fixedWindowLimiter.ts`, 클라이언트 IP와 `TRUST_PROXY`는 `back/src/common/http/clientIp.ts`.
+- 요청 제한: `back/src/analytics/fixedWindowLimiter.ts`(카운터 저장소는 `back/src/common/http/rateLimitStore.ts`), 클라이언트 IP와 `TRUST_PROXY`는 `back/src/common/http/clientIp.ts`.
 - 앱: `front/src/features/analytics/`(설치 ID, 전송 큐, 재생 tracker), 연결은 `front/src/screens/playbackScreen_episode.tsx`.
 - 테스트: `back/test/unit/analytics/`, `back/test/api/analytics.postman_collection.json`(+ `analyticsFixtures.mjs`, 실행 뒤 세션 행 검사·정리), `front/tests/unit/analytics.test.ts`. 재생 응답의 정확한 키 목록에 `playbackSessionId`를 더했다. API 테스트가 만든 세션은 fixture 사용자 기준, 실행이 소유한 설치 ID 기준, 그리고 실행 중 만들어졌지만 이벤트를 받지 않은 익명 세션(`user_id`·`install_id`가 NULL) 기준으로 지운다.
 - CORS: preflight 캐시(`Access-Control-Max-Age`)는 아직 설정하지 않았다. 웹은 12초마다 보내는 요청마다 preflight가 한 번 더 나간다.

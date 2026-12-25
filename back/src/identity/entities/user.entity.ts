@@ -7,6 +7,7 @@ import { AuditedEntity } from '../../common/entities/auditedEntity.entity.js';
 @Index('uq_users_login_id', ['loginId'], { unique: true })
 @Check("account_type IN ('GUEST', 'MEMBER', 'OPERATOR', 'PARTNER')")
 @Check("status IN ('ACTIVE', 'SUSPENDED', 'WITHDRAWN')")
+@Check('chk_users_guardian_consent_status', "guardian_consent_status IN ('NONE', 'PENDING', 'GRANTED')")
 export class User extends AuditedEntity {
   @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
   id!: number;
@@ -42,4 +43,11 @@ export class User extends AuditedEntity {
 
   @Column({ name: 'onboarding_completed_at', type: 'datetime', precision: 3, nullable: true })
   onboardingCompletedAt!: Date | null;
+
+  /** 만 14세 미만의 보호자 동의 상태. GRANTED 는 운영자(검증 절차)만 기록한다. */
+  @Column({ name: 'guardian_consent_status', type: 'varchar', length: 16, default: 'NONE' })
+  guardianConsentStatus!: string;
+
+  @Column({ name: 'guardian_consent_updated_at', type: 'datetime', precision: 3, nullable: true })
+  guardianConsentUpdatedAt!: Date | null;
 }

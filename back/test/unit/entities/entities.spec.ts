@@ -35,6 +35,7 @@ const expectedTableNames = new Set([
   'refresh_tokens',
   'user_social_accounts',
   'user_terms_agreements',
+  'guardian_consent_changes',
   'production_companies',
   'dramas',
   'genres',
@@ -50,6 +51,7 @@ const expectedTableNames = new Set([
   'user_watch_progress',
   'ad_reward_claims',
   'ad_reward_offers',
+  'ad_reward_offer_changes',
   'episode_entitlements',
   'point_products',
   'point_purchase_orders',
@@ -91,7 +93,7 @@ describe('AI DRAMA entity registry', () => {
       return table.name;
     });
 
-    expect(tableNames).toHaveLength(29);
+    expect(tableNames).toHaveLength(31);
     expect(new Set(tableNames).size).toBe(tableNames.length);
     expect(new Set(tableNames)).toEqual(expectedTableNames);
   });

@@ -23,7 +23,7 @@ export function AuthStatus({ icon, title, description }: { icon: IconName; title
   const styles = useStyles();
   const colors = useColors();
   return <View accessibilityLiveRegion="polite" style={styles.status}>
-    <View style={styles.statusIcon}><Icon name={icon} size={22} color={colors.accent} /></View>
+    <View style={styles.statusIcon}><Icon name={icon} size={22} color={colors.text} /></View>
     <AppText weight="bold" style={styles.statusTitle}>{title}</AppText>
     <AppText style={styles.statusDescription}>{description}</AppText>
   </View>;

@@ -38,15 +38,17 @@ export function createFixtureContext({ db, suite, baseUrl, runId = randomUUID() 
     ownedUserUuids,
     ownedUserIds,
     progressPairs,
-    async createUser({ accountType = 'MEMBER', balance = 0 } = {}) {
+    /** Users are adults who finished onboarding unless a suite asks otherwise; paid features are gated on both. */
+    async createUser({ accountType = 'MEMBER', balance = 0, birthDate = '2000-01-01', onboarded = true } = {}) {
       const uuid = randomUUID();
       const loginId = `api-test-${runId}-${userUuids.length + 1}`;
       const password = randomUUID();
       ownedUserUuids.push(uuid);
       const [result] = await db.execute(
-        `INSERT INTO users (uuid, login_id, password, account_type, status, display_name, production_company_id)
-         VALUES (?, ?, ?, ?, 'ACTIVE', 'API test', NULL)`,
-        [uuid, loginId, hashFixturePassword(password), accountType],
+        `INSERT INTO users (uuid, login_id, password, account_type, status, display_name, production_company_id,
+                            birth_date, onboarding_completed_at)
+         VALUES (?, ?, ?, ?, 'ACTIVE', 'API test', NULL, ?, IF(?, UTC_TIMESTAMP(3), NULL))`,
+        [uuid, loginId, hashFixturePassword(password), accountType, onboarded ? birthDate : null, onboarded ? 1 : 0],
       );
       const userId = result.insertId;
       ownedUserIds.push(userId);

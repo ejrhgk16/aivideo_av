@@ -18,12 +18,13 @@ import ui from "./ui.module.css";
 
 export type Crumb = { label: string; href?: string };
 
-/** Page title row, sample-metrics notice, and page body. narrow is for form pages. */
-export function Page({ title, breadcrumb = [], actions, narrow, children }: {
+/** Page title row, sample-metrics notice, and page body. narrow is for form pages; sampleNotice=false for pages without metrics. */
+export function Page({ title, breadcrumb = [], actions, narrow, sampleNotice = true, children }: {
   title: string;
   breadcrumb?: Crumb[];
   actions?: ReactNode;
   narrow?: boolean;
+  sampleNotice?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -48,7 +49,7 @@ export function Page({ title, breadcrumb = [], actions, narrow, children }: {
         </div>
         {actions}
       </header>
-      <SampleNotice />
+      {sampleNotice ? <SampleNotice /> : null}
       {children}
     </div>
   );
@@ -149,6 +150,25 @@ export function MetricDefinitions({ keys }: { keys: MetricKey[] }) {
   );
 }
 
+export type PeekaSlot = "strip" | "locked" | "loading" | "loading-egg" | "empty";
+
+/**
+ * The app's Peeka loops (front/assets/images/peeka, copied to public/peeka) in the app's squircle frame. A plain img,
+ * not next/image, so the animated WebP keeps its frames. With reduced motion the still logo stands in. Decorative only:
+ * put it beside copy that already says what the place is for.
+ */
+export function PeekaMascot({ slot, size = 56 }: { slot: PeekaSlot; size?: number }) {
+  return (
+    <span className={ui.peeka} aria-hidden="true">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcSet="/logo.png" />
+        {/* Plain img: next/image would serve one still frame. */}
+        <img src={`/peeka/${slot}.webp`} alt="" width={size} height={size} loading="lazy" decoding="async" />
+      </picture>
+    </span>
+  );
+}
+
 export function EmptyState({ title, description, actionHref, actionLabel }: {
   title: string;
   description: string;
@@ -158,6 +178,7 @@ export function EmptyState({ title, description, actionHref, actionLabel }: {
   return (
     <Panel>
       <div className={ui.empty}>
+        <PeekaMascot slot="empty" size={68} />
         <p className={ui.emptyTitle}>{title}</p>
         <p className={ui.muted}>{description}</p>
         <Link href={actionHref} className={ui.button}>{actionLabel}</Link>

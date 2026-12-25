@@ -1,9 +1,10 @@
 import { apiRequest } from '../user/sessionClient';
+import type { GuardianConsent } from '../user/guardianConsent';
 
 /** Versions of the onboarding documents shown on screen. The server accepts only its current versions. */
 export const TERMS_VERSIONS = { TERMS: '2026-12-01', PRIVACY: '2026-12-01' } as const;
 
-export type OnboardingResponse = { birthDate: string; onboardingCompletedAt: string };
+export type OnboardingResponse = { birthDate: string; onboardingCompletedAt: string; guardianConsent: GuardianConsent };
 
 /** birthDate is YYYY-MM-DD. Agreements always carry every required document at its current version. */
 export function completeOnboarding(birthDate: string): Promise<OnboardingResponse> {

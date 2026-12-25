@@ -9,9 +9,11 @@ import {
   Query,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { InvalidSocialLoginInputException } from '../common/error/error.customExceptions.js';
+import { RATE_LIMITS, RateLimit, RequestRateLimitGuard } from '../common/http/requestRateLimit.js';
 import type { SocialSessionResponse } from './identityResponses.js';
 import { usesRefreshCookie, webSession } from './refreshCookie.js';
 import { SocialLoginService } from './socialLoginService.js';
@@ -49,6 +51,15 @@ function optional(raw: unknown, pattern: RegExp): string | null {
   return raw;
 }
 
+/**
+ * Google and Kakao take PKCE, so the app must always send it: a leaked authorization code is then useless without the
+ * verifier that only the app holds. Naver has no PKCE and relies on `state`.
+ */
+function pkceFor(provider: SocialProviderKey, value: string | null): string | null {
+  if (provider !== 'naver' && value === null) throw new InvalidSocialLoginInputException();
+  return value;
+}
+
 function requiredText(raw: unknown, maxLength: number): string {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > maxLength) throw new InvalidSocialLoginInputException();
   return raw;
@@ -64,6 +75,8 @@ export class SocialLoginController {
 
   @Post(':provider/authorize')
   @HttpCode(200)
+  @UseGuards(RequestRateLimitGuard)
+  @RateLimit(RATE_LIMITS.socialLogin)
   authorize(
     @Param('provider') rawProvider: string,
     @Body() body: unknown,
@@ -75,12 +88,14 @@ export class SocialLoginController {
     const input = objectBody(body);
     return this.socialLoginService.authorize(provider, {
       redirectUri: redirectUri(input.redirectUri),
-      codeChallenge: optional(input.codeChallenge, challengePattern),
+      codeChallenge: pkceFor(provider, optional(input.codeChallenge, challengePattern)),
     }, `${request.protocol}://${request.get('host') ?? 'localhost'}`);
   }
 
   @Post(':provider')
   @HttpCode(200)
+  @UseGuards(RequestRateLimitGuard)
+  @RateLimit(RATE_LIMITS.socialLogin)
   async login(
     @Param('provider') rawProvider: string,
     @Body() body: unknown,
@@ -95,7 +110,7 @@ export class SocialLoginController {
       code: requiredText(input.code, 2048),
       state: requiredText(input.state, 4096),
       redirectUri: redirectUri(input.redirectUri),
-      codeVerifier: optional(input.codeVerifier, pkcePattern),
+      codeVerifier: pkceFor(provider, optional(input.codeVerifier, pkcePattern)),
     });
     return cookieMode ? webSession(session, response) : session;
   }

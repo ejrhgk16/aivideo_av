@@ -3,6 +3,7 @@ import {
   Controller,
   HttpCode,
   HttpStatus,
+  Logger,
   Post,
   Req,
   Res,
@@ -15,6 +16,7 @@ import {
   LoginFailedException,
   TooManyLoginAttemptsException,
 } from '../common/error/error.customExceptions.js';
+import { clientIp } from '../common/http/clientIp.js';
 import { clearRefreshCookie, readRefreshCookie, usesRefreshCookie, webSession } from './refreshCookie.js';
 import { LoginAttemptLimiter } from './loginAttemptLimiter.js';
 import { LoginService } from './loginService.js';
@@ -23,6 +25,8 @@ import type { NativeSessionResponse, WebSessionResponse } from './identityRespon
 
 @Controller('auth')
 export class LoginController {
+  private readonly logger = new Logger(LoginController.name);
+
   constructor(
     private readonly loginService: LoginService,
     private readonly tokenService: TokenService,
@@ -53,23 +57,24 @@ export class LoginController {
       throw new InvalidLoginInputException();
     }
 
-    // Without an Express "trust proxy" setting this is the direct peer address, not X-Forwarded-For.
-    const ip = request.ip ?? request.socket?.remoteAddress ?? 'unknown';
-    const retryAfter = this.loginAttempts.retryAfterSeconds(ip, input.loginId);
+    // Same resolution as the other IP limits: TRUST_PROXY decides whether X-Forwarded-For is read.
+    const ip = clientIp(request);
+    const retryAfter = await this.loginAttempts.reserveAttempt(ip, input.loginId);
     if (retryAfter > 0) {
+      // The resolved IP (never the loginId), so operators can check TRUST_PROXY against a known client after deploy.
+      this.logger.warn(`Login attempt limit reached for client IP ${ip}`);
       response.setHeader('Retry-After', String(retryAfter));
       throw new TooManyLoginAttemptsException();
     }
 
     let session: NativeSessionResponse;
-    this.loginAttempts.recordAttempt(ip, input.loginId);
     try {
       session = await this.loginService.login({ loginId: input.loginId, password: input.password });
     } catch (error) {
-      if (!(error instanceof LoginFailedException)) this.loginAttempts.cancelAttempt(ip, input.loginId);
+      if (!(error instanceof LoginFailedException)) await this.loginAttempts.cancelAttempt(ip, input.loginId);
       throw error;
     }
-    this.loginAttempts.recordSuccess(ip, input.loginId);
+    await this.loginAttempts.recordSuccess(ip, input.loginId);
     return cookieMode ? webSession(session, response) : session;
   }
 
@@ -110,9 +115,15 @@ export class LoginController {
     try {
       const refreshToken = readRefreshCookie(request);
       if (refreshToken !== null) await this.tokenService.logout(refreshToken);
-    } finally {
-      clearRefreshCookie(response);
+    } catch (error) {
+      // A token the server already rejects cannot restore a session, so the cookie is cleared as before.
+      // Any other failure (DB down, timeout) keeps the cookie: the session was not revoked, and clearing only the
+      // cookie would let the next reload look logged out while the server session stays alive. The client retries.
+      if (error instanceof InvalidTokenException) clearRefreshCookie(response);
+      throw error;
     }
+    // Reached only after the server session is revoked (or there was no cookie to revoke).
+    clearRefreshCookie(response);
   }
 
   private readRefreshToken(body: unknown): string {

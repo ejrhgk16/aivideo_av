@@ -277,7 +277,7 @@ test('preview shows one 1화 미리보기 chip and a primary that follows the ho
   const view = renderPreview();
   await waitFor(() => expect(dramaReads).toHaveLength(1));
   const episode = (episodeNumber: number, overrides: Partial<DramaContent['episodes'][number]> = {}): DramaContent['episodes'][number] => ({
-    uuid: `ep-${episodeNumber}`, episodeNumber, title: null, synopsis: null, durationMs: 60_000, videoUuid: null,
+    uuid: `ep-${episodeNumber}`, episodeNumber, title: null, synopsis: null, durationMs: 60_000, videoUuid: `video-${episodeNumber}`,
     isSaved: false, pricePoints: 0, isUnlocked: true, image: null, watchProgress: null, ...overrides,
   });
   await act(async () => {
@@ -285,6 +285,8 @@ test('preview shows one 1화 미리보기 chip and a primary that follows the ho
     previewReads[0].resolve(previewPlayback);
   });
   expect(await screen.findByText('1화 미리보기')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '재생 속도' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '더보기 설정' })).toBeNull();
   expect(screen.getByText('드라마')).toBeOnTheScreen();
   expect(screen.queryByText(/본편|저장됨/)).toBeNull();
   await userEvent.setup().press(screen.getByRole('button', { name: '1화 이어보기' }));
@@ -494,7 +496,7 @@ test('recommendation save sends an anonymous user to auth login without writing'
 
 const heroContent = (uuid: string): DramaContent => ({
   ...drama, uuid, title: `작품 ${uuid}`, previewVideos: [],
-  episodes: [{ uuid: `${uuid}-ep1`, episodeNumber: 1, title: null, synopsis: null, durationMs: 60_000, videoUuid: null, isSaved: false, pricePoints: 0, isUnlocked: true, image: null, watchProgress: null }],
+  episodes: [{ uuid: `${uuid}-ep1`, episodeNumber: 1, title: null, synopsis: null, durationMs: 60_000, videoUuid: `${uuid}-video1`, isSaved: false, pricePoints: 0, isUnlocked: true, image: null, watchProgress: null }],
 });
 
 test('home hero primary opens the first free episode for members and anonymous users without save writes', async () => {

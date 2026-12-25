@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
 import { User } from '../identity/entities/index.js';
+import { assertPaidFeatureAllowed } from '../identity/guardianConsent.js';
 import {
   AdRewardClaim,
   AdRewardOffer,
@@ -28,12 +29,16 @@ import {
   AdRewardNotVerifiedException,
   AdRewardOfferNotFoundException,
   AdRewardSsvRejectedException,
+  GuardianConsentRequiredException,
+  OnboardingRequiredException,
   PointUserNotFoundException,
   PointWalletNotFoundException,
 } from '../common/error/error.customExceptions.js';
 
 /** A started claim must be completed (client) or verified (SSV) within this window. */
 export const AD_REWARD_CLAIM_TTL_MS = 30 * 60 * 1000;
+/** start reuses an open claim only while this much time is left, so a whole ad still fits before it expires. */
+export const AD_REWARD_CLAIM_REUSE_MIN_REMAINING_MS = 5 * 60 * 1000;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 /** Korean calendar date used for the daily limit. */
@@ -52,7 +57,32 @@ export type CompletionSource =
       providerEventId: string;
       rewardAmount: number;
       providerEventUsedElsewhere: boolean;
+      /** False when the callback's ad unit is not one of the offer's units, or the offer has none. */
+      adUnitMatchesOffer?: boolean;
     };
+
+/** AdMob sends only the numeric part of `ca-app-pub-…/1234567890` as `ad_unit`. */
+export function adUnitKey(adUnitId: string): string {
+  const trimmed = adUnitId.trim();
+  return trimmed.slice(trimmed.lastIndexOf('/') + 1);
+}
+
+export function offerAdUnitKeys(offer: {
+  adUnitIdAndroid: string | null;
+  adUnitIdIos: string | null;
+}): string[] {
+  return [offer.adUnitIdAndroid, offer.adUnitIdIos]
+    .filter((id): id is string => !!id && !!id.trim())
+    .map(adUnitKey);
+}
+
+/** The amount promised when the claim started; rows from before reward_points existed fall back to the offer. */
+export function promisedRewardPoints(
+  claim: { rewardPoints: number | null },
+  offer: { rewardPoints: number },
+): number {
+  return claim.rewardPoints ?? offer.rewardPoints;
+}
 
 export type CompletionDecision =
   | 'GRANT'
@@ -62,7 +92,9 @@ export type CompletionDecision =
   | 'DAILY_LIMIT'
   | 'CLAIM_CLOSED'
   | 'EVENT_REUSED'
-  | 'REWARD_MISMATCH';
+  | 'REWARD_MISMATCH'
+  | 'GUARDIAN_CONSENT_REQUIRED'
+  | 'ONBOARDING_REQUIRED';
 
 /** Pure completion rule; the caller holds the wallet lock so `completedToday` is stable. */
 export function decideCompletion(input: {
@@ -88,7 +120,11 @@ export function decideCompletion(input: {
     return 'EXPIRED';
   if (source.kind === 'client' && !source.clientCompletionGrants)
     return 'NOT_VERIFIED';
-  if (source.kind === 'ssv' && source.rewardAmount !== input.rewardPoints)
+  if (
+    source.kind === 'ssv' &&
+    (source.rewardAmount !== input.rewardPoints ||
+      source.adUnitMatchesOffer === false)
+  )
     return 'REWARD_MISMATCH';
   if (input.completedToday >= input.dailyLimit) return 'DAILY_LIMIT';
   return 'GRANT';
@@ -100,6 +136,20 @@ type CompletionResult = {
   rewardPoints: number;
   availablePoints: number;
 };
+
+function paidFeatureBlock(
+  user: User,
+  now: Date,
+): 'GUARDIAN_CONSENT_REQUIRED' | 'ONBOARDING_REQUIRED' | null {
+  try {
+    assertPaidFeatureAllowed(user, now);
+    return null;
+  } catch (error) {
+    if (error instanceof GuardianConsentRequiredException) return 'GUARDIAN_CONSENT_REQUIRED';
+    if (error instanceof OnboardingRequiredException) return 'ONBOARDING_REQUIRED';
+    throw error;
+  }
+}
 
 function dateOnly(value: string | Date): string {
   return typeof value === 'string' ? value : value.toISOString().slice(0, 10);
@@ -131,14 +181,19 @@ export class AdRewardService {
       .select('offer.uuid', 'uuid')
       .addSelect('offer.rewardPoints', 'rewardPoints')
       .addSelect('offer.dailyLimit', 'dailyLimit')
+      .addSelect('offer.adUnitIdAndroid', 'adUnitIdAndroid')
+      .addSelect('offer.adUnitIdIos', 'adUnitIdIos')
       .addSelect('COUNT(claim.id)', 'completedToday')
       .where('offer.isActive = :active', { active: true })
+      .andWhere(this.offerHasAdUnitSql('offer'))
       .groupBy('offer.id')
       .orderBy('offer.id', 'ASC')
       .getRawMany<{
         uuid: string;
         rewardPoints: number | string;
         dailyLimit: number | string;
+        adUnitIdAndroid: string | null;
+        adUnitIdIos: string | null;
         completedToday: number | string;
       }>();
     return {
@@ -150,6 +205,7 @@ export class AdRewardService {
           0,
           Number(row.dailyLimit) - Number(row.completedToday),
         ),
+        adUnitIds: { android: row.adUnitIdAndroid, ios: row.adUnitIdIos },
       })),
     };
   }
@@ -159,8 +215,21 @@ export class AdRewardService {
     offerUuid: string,
     now = new Date(),
   ): Promise<AdRewardClaimStartResponse> {
-    const manager = this.dataSource.manager;
-    const user = await this.findUser(manager, userUuid);
+    // The user row lock serializes one user's starts (other instances included), so two taps cannot both find no open
+    // claim and insert two. Grant paths lock wallet then claim and only read users, so this adds no lock cycle.
+    return this.dataSource.transaction('READ COMMITTED', (manager) =>
+      this.startClaimLocked(manager, userUuid, offerUuid, now),
+    );
+  }
+
+  private async startClaimLocked(
+    manager: EntityManager,
+    userUuid: string,
+    offerUuid: string,
+    now: Date,
+  ): Promise<AdRewardClaimStartResponse> {
+    const user = await this.findUser(manager, userUuid, true);
+    assertPaidFeatureAllowed(user, now);
     const offer = await manager
       .getRepository(AdRewardOffer)
       .createQueryBuilder('offer')
@@ -168,6 +237,7 @@ export class AdRewardService {
         offerUuid,
         active: true,
       })
+      .andWhere(this.offerHasAdUnitSql('offer'))
       .getOne();
     if (!offer) throw new AdRewardOfferNotFoundException();
     const today = kstDate(now);
@@ -177,6 +247,40 @@ export class AdRewardService {
     ) {
       throw new AdRewardDailyLimitExceededException();
     }
+    // At most one open (STARTED, unexpired, today's) claim per user and offer: starting again hands back that claim
+    // with the amount it promised, so a retried or doubled tap cannot stack claims, and an AdMob callback for the
+    // ad already shown still finds its claim.
+    const open = await manager
+      .getRepository(AdRewardClaim)
+      .createQueryBuilder('claim')
+      .where('claim.userId = :userId AND claim.adRewardOfferId = :offerId', {
+        userId: user.id,
+        offerId: offer.id,
+      })
+      .andWhere('claim.status = :status AND claim.rewardDateKst = :today', {
+        status: 'STARTED',
+        today,
+      })
+      .andWhere('claim.startedAt > :openSince', {
+        openSince: new Date(
+          now.getTime() -
+            (AD_REWARD_CLAIM_TTL_MS - AD_REWARD_CLAIM_REUSE_MIN_REMAINING_MS),
+        ),
+      })
+      // Once the app reported completion, that claim belongs to the ad already shown (its SSV may still be on the way).
+      .andWhere('claim.clientReportedAt IS NULL')
+      .orderBy('claim.startedAt', 'DESC')
+      .getOne();
+    if (open) {
+      return {
+        claimUuid: open.uuid,
+        offerUuid: offer.uuid,
+        rewardPoints: promisedRewardPoints(open, offer),
+        adUnitIds: { android: offer.adUnitIdAndroid, ios: offer.adUnitIdIos },
+        expiresAt: claimExpiresAt(open.startedAt).toISOString(),
+        ssv: { userId: hashAdRewardUserId(user.uuid), customData: open.uuid },
+      };
+    }
     const claimUuid = randomUUID();
     await manager.getRepository(AdRewardClaim).insert({
       uuid: claimUuid,
@@ -184,12 +288,14 @@ export class AdRewardService {
       adRewardOfferId: offer.id,
       status: 'STARTED',
       rewardDateKst: today,
+      rewardPoints: offer.rewardPoints,
       startedAt: now,
     });
     return {
       claimUuid,
       offerUuid: offer.uuid,
       rewardPoints: offer.rewardPoints,
+      adUnitIds: { android: offer.adUnitIdAndroid, ios: offer.adUnitIdIos },
       expiresAt: claimExpiresAt(now).toISOString(),
       ssv: { userId: hashAdRewardUserId(user.uuid), customData: claimUuid },
     };
@@ -221,6 +327,10 @@ export class AdRewardService {
         throw new AdRewardClaimExpiredException();
       case 'DAILY_LIMIT':
         throw new AdRewardDailyLimitExceededException();
+      case 'GUARDIAN_CONSENT_REQUIRED':
+        throw new GuardianConsentRequiredException();
+      case 'ONBOARDING_REQUIRED':
+        throw new OnboardingRequiredException();
       default:
         throw new AdRewardClaimRejectedException();
     }
@@ -244,6 +354,7 @@ export class AdRewardService {
       providerEventId,
       rewardAmount: event.rewardAmount,
       providerEventUsedElsewhere: false,
+      adUnit: event.adUnit,
     });
     if (result.decision === 'GRANT') return { result: 'GRANTED' };
     if (result.decision === 'ALREADY_COMPLETED')
@@ -254,7 +365,7 @@ export class AdRewardService {
   private async complete(
     claimId: number,
     userId: number,
-    source: CompletionSource,
+    source: CompletionSource | (Extract<CompletionSource, { kind: 'ssv' }> & { adUnit: string }),
   ): Promise<CompletionResult> {
     return this.dataSource.transaction('READ COMMITTED', async (manager) => {
       // Wallet first, then claim: every grant path takes the locks in this order.
@@ -276,6 +387,34 @@ export class AdRewardService {
         .createQueryBuilder('offer')
         .where('offer.id = :offerId', { offerId: claim.adRewardOfferId })
         .getOneOrFail();
+      const rewardPoints = promisedRewardPoints(claim, offer);
+      const now = new Date();
+      if (
+        source.kind === 'client' &&
+        claim.status === 'STARTED' &&
+        !claim.clientReportedAt
+      ) {
+        // Recorded whatever the decision below: start must not hand this claim to the next ad.
+        await manager
+          .getRepository(AdRewardClaim)
+          .update({ id: claim.id }, { clientReportedAt: now, updatedAt: now });
+        claim.clientReportedAt = now;
+      }
+      const user = await manager
+        .getRepository(User)
+        .createQueryBuilder('user')
+        .where('user.id = :userId', { userId })
+        .getOneOrFail();
+      const blocked = paidFeatureBlock(user, now);
+      if (blocked && claim.status !== 'COMPLETED') {
+        // The claim stays STARTED (only clientReportedAt may be set), so it can still be paid once consent is granted in time.
+        return {
+          decision: blocked,
+          claimUuid: claim.uuid,
+          rewardPoints,
+          availablePoints: wallet.availablePoints,
+        };
+      }
       const rewardDate = dateOnly(claim.rewardDateKst);
       const completedToday = await this.countCompleted(
         manager,
@@ -283,10 +422,18 @@ export class AdRewardService {
         offer.id,
         rewardDate,
       );
-      const resolvedSource =
+      const unitKeys = offerAdUnitKeys(offer);
+      const resolvedSource: CompletionSource =
         source.kind === 'ssv'
           ? {
-              ...source,
+              kind: 'ssv',
+              providerEventId: source.providerEventId,
+              rewardAmount: source.rewardAmount,
+              // An offer with no unit (or blank ones) can never match: any unit's callback would otherwise pass.
+              adUnitMatchesOffer:
+                'adUnit' in source
+                  ? unitKeys.includes(adUnitKey(source.adUnit))
+                  : undefined,
               providerEventUsedElsewhere: await manager
                 .getRepository(AdRewardClaim)
                 .createQueryBuilder('other')
@@ -297,10 +444,9 @@ export class AdRewardService {
                 .getExists(),
             }
           : source;
-      const now = new Date();
       const decision = decideCompletion({
         claim,
-        rewardPoints: offer.rewardPoints,
+        rewardPoints,
         dailyLimit: offer.dailyLimit,
         completedToday,
         now,
@@ -309,7 +455,7 @@ export class AdRewardService {
       const result = {
         decision,
         claimUuid: claim.uuid,
-        rewardPoints: offer.rewardPoints,
+        rewardPoints,
         availablePoints: wallet.availablePoints,
       };
 
@@ -324,14 +470,14 @@ export class AdRewardService {
       }
       if (decision !== 'GRANT') return result;
 
-      const availablePoints = wallet.availablePoints + offer.rewardPoints;
+      const availablePoints = wallet.availablePoints + rewardPoints;
       const transactions = manager.getRepository(PointTransaction);
       const transaction = await transactions.save(
         transactions.create({
           uuid: randomUUID(),
           walletUserId: userId,
           transactionType: 'AD_REWARD',
-          amount: offer.rewardPoints,
+          amount: rewardPoints,
           balanceAfter: availablePoints,
           // Unique per claim: even a lock bug cannot write a second reward for the same claim.
           idempotencyKey: `ad-reward:${claim.uuid}`,
@@ -356,15 +502,23 @@ export class AdRewardService {
     });
   }
 
+  /** With AdMob only offers linked to an ad unit can be paid; the dev verifier needs no unit. */
+  private offerHasAdUnitSql(alias: string): string {
+    return this.verifier.clientCompletionGrants
+      ? '1 = 1'
+      : `(NULLIF(TRIM(${alias}.adUnitIdAndroid), '') IS NOT NULL OR NULLIF(TRIM(${alias}.adUnitIdIos), '') IS NOT NULL)`;
+  }
+
   private async findUser(
     manager: EntityManager,
     userUuid: string,
+    lock = false,
   ): Promise<User> {
-    const user = await manager
+    const query = manager
       .getRepository(User)
       .createQueryBuilder('user')
-      .where('user.uuid = :userUuid', { userUuid })
-      .getOne();
+      .where('user.uuid = :userUuid', { userUuid });
+    const user = await (lock ? query.setLock('pessimistic_write') : query).getOne();
     if (!user) throw new PointUserNotFoundException();
     return user;
   }
