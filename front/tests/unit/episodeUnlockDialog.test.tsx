@@ -471,7 +471,7 @@ test('enough points show the hatched chick, the balance after opening and one "{
   expect(screen.getByText('사용 후 잔액')).toBeOnTheScreen();
   expect(screen.getByText('70P')).toBeOnTheScreen();
   expect(screen.getByText('한 번 연 회차는 다시 볼 때 무료예요.')).toBeOnTheScreen();
-  expect(mascot()).toContain('loading.png');
+  expect(mascot()).toContain('loading.webp');
   expect(screen.getAllByRole('button').map((button) => button.props.accessibilityLabel)).toEqual(['닫기', '50P로 9화 열기']);
 });
 
@@ -479,7 +479,7 @@ test('short points without an ad player show the egg, the missing amount and sen
   session = makeSession({ points: 30 });
   mockedUseUser.mockReturnValue(session);
   renderDialog();
-  expect(mascot()).toContain('locked.png');
+  expect(mascot()).toContain('locked.webp');
   const shortage = screen.getByText('포인트가 20P 모자라요.');
   // 모자란 금액은 빨강이 아닌 기본 글자색 굵은 글씨다.
   expect(StyleSheet.flatten(shortage.props.style)).toMatchObject({ color: palettes.light.text, fontFamily: typography.bold });

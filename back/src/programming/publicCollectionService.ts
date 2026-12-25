@@ -81,6 +81,7 @@ export class PublicCollectionService {
           this.genreRepository.find(),
           this.contentImageRepository.find({
             where: { contentType: 'DRAMA', contentId: In(publicDramaIds) },
+            order: { displayOrder: 'ASC' },
           }),
           this.contentVideoRepository.createQueryBuilder('video')
             .leftJoin(User, 'viewer', 'viewer.uuid = :userUuid', { userUuid: userUuid ?? null })
@@ -147,15 +148,14 @@ export class PublicCollectionService {
       const dramaEpisodes = episodesByDrama.get(drama.id) ?? [];
       const dramaImages = imagesByDrama.get(drama.id) ?? [];
       const imageByKind = new Map<string, string>();
-      const campaignImages: Array<{ displayOrder: number; storageKey: string }> = [];
+      const campaignImages: string[] = [];
       for (const image of dramaImages) {
         if (image.kind === 'CAMPAIGN') {
-          campaignImages.push({ displayOrder: image.displayOrder, storageKey: image.storageKey });
+          campaignImages.push(image.storageKey);
         } else if (!imageByKind.has(image.kind)) {
           imageByKind.set(image.kind, image.storageKey);
         }
       }
-      campaignImages.sort((left, right) => left.displayOrder - right.displayOrder);
       const previewVideos = (previewVideosByDrama.get(drama.id) ?? [])
         .slice()
         .sort((left, right) => left.displayOrder - right.displayOrder);
@@ -181,7 +181,7 @@ export class PublicCollectionService {
             posterLandscape: imageByKind.get('POSTER_LANDSCAPE') ?? null,
             homeHero: imageByKind.get('HOME_HERO') ?? null,
             detailCover: imageByKind.get('DETAIL_COVER') ?? null,
-            campaigns: campaignImages.map(({ storageKey }) => storageKey),
+            campaigns: campaignImages,
           }),
           previewVideos: previewVideos.map(({ uuid, storageKey, durationMs, isSaved }) => ({ uuid, storageKey, durationMs, isSaved })),
           publishedEpisodeCount: dramaEpisodes.length,

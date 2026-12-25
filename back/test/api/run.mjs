@@ -465,12 +465,12 @@ async function main() {
     const free = detail.episodes.find(episode => episode.pricePoints === 0);
     if (!free) throw new Error('Free episode fixture is missing.');
     const publicPaidEpisodes = details.flatMap(candidate => candidate.episodes
-      .filter(episode => episode.pricePoints > 0).map(episode => ({ dramaUuid: candidate.uuid, ...episode })));
+      .filter(episode => episode.pricePoints > 0 && episode.videoUuid).map(episode => ({ dramaUuid: candidate.uuid, ...episode })));
     const selectedPaid = publicPaidEpisodes.find(episode => episode.dramaUuid === selected.uuid);
     const lockedPaid = publicPaidEpisodes.find(episode => episode.dramaUuid === selected.uuid && episode.uuid !== selectedPaid?.uuid);
     const purchasePaid = publicPaidEpisodes.find(episode => episode.uuid !== selectedPaid?.uuid && episode.uuid !== lockedPaid?.uuid);
     if (!selectedPaid || !lockedPaid || !purchasePaid) {
-      throw new Error('At least three public paid episode fixtures are required for entitlement, denial, and purchase checks.');
+      throw new Error('At least three public paid episode fixtures with FULL videos are required for entitlement, denial, and purchase checks.');
     }
     paidEpisodeUuid = selectedPaid.uuid;
     lockedEpisodeUuid = lockedPaid.uuid;

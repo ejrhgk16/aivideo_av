@@ -59,6 +59,37 @@ describe('native ad reward player in a production build (__DEV__ false)', () => 
     expect(mockCreateForAdRequest).toHaveBeenCalledWith(unitId, { serverSideVerificationOptions: { userId: 'u', customData: 'c' } });
   });
 
+  const offerUnits = { ios: 'ca-app-pub-9999999999999999/1010101010', android: 'ca-app-pub-9999999999999999/2020202020' };
+
+  it.each([
+    ['ios', 'EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_IOS', offerUnits.ios],
+    ['android', 'EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_ANDROID', offerUnits.android],
+  ] as const)('requests the reward\'s own %s ad unit instead of the configured one', async (os, key, expected) => {
+    process.env[key] = 'ca-app-pub-1111111111111111/2222222222';
+    const result = player(os);
+    mockCreateForAdRequest.mockImplementation(() => {
+      throw new Error('stop after the request');
+    });
+    if (result?.kind !== 'sdk') throw new Error('expected the SDK player');
+    await expect(result.show({ userId: 'u', customData: 'c' }, undefined, offerUnits)).rejects.toThrow('stop after the request');
+    expect(mockCreateForAdRequest).toHaveBeenCalledWith(expected, { serverSideVerificationOptions: { userId: 'u', customData: 'c' } });
+  });
+
+  it.each([
+    ['null', { ios: null, android: offerUnits.android }],
+    ['blank', { ios: '  ', android: offerUnits.android }],
+    ['missing', null],
+  ] as const)('falls back to the configured unit when the reward has a %s unit for this platform', async (_name, adUnitIds) => {
+    process.env.EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_IOS = 'ca-app-pub-1111111111111111/2222222222';
+    const result = player('ios');
+    mockCreateForAdRequest.mockImplementation(() => {
+      throw new Error('stop after the request');
+    });
+    if (result?.kind !== 'sdk') throw new Error('expected the SDK player');
+    await expect(result.show({ userId: 'u', customData: 'c' }, undefined, adUnitIds)).rejects.toThrow('stop after the request');
+    expect(mockCreateForAdRequest).toHaveBeenCalledWith('ca-app-pub-1111111111111111/2222222222', expect.anything());
+  });
+
   it('shows no ads without an ad unit id, never the Google test unit', () => {
     process.env.EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID_IOS = 'ca-app-pub-1111111111111111/2222222222';
     expect(player('android')).toBeNull();

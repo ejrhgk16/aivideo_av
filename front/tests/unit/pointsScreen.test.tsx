@@ -1,6 +1,6 @@
 import React from 'react';
-import { Modal, StyleSheet, Text } from 'react-native';
-import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
+import { Modal, Platform, StyleSheet, Text } from 'react-native';
+import { act, fireEvent, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { Stack } from 'expo-router';
 import { renderRouter, testRouter } from 'expo-router/testing-library';
 import { getPointHistory, type PointHistoryItem, type PointHistoryPage } from '@/features/economy/pointHistory';
@@ -378,6 +378,49 @@ test('a server onboarding denial leads to first-use setup instead of showing an 
   expect(await screen.findByText('첫 이용 설정 화면')).toBeOnTheScreen();
   expect(view.getPathname()).toBe('/auth/onboarding');
   expect(completeAdRewardClaim).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['the claim', { android: 'claim-android', ios: 'claim-ios' }, { android: 'offer-android', ios: 'offer-ios' }, { android: 'claim-android', ios: 'claim-ios' }],
+  ['the offer when the claim has none', undefined, { android: 'offer-android', ios: 'offer-ios' }, { android: 'offer-android', ios: 'offer-ios' }],
+  ['nothing when neither has units', undefined, undefined, null],
+])('the SDK ad receives the reward ad units from %s', async (_name, claimUnits, offerUnits, expected) => {
+  jest.mocked(getAdRewardOffers).mockResolvedValue({ offers: [{ ...offer(), ...(offerUnits ? { adUnitIds: offerUnits } : {}) }] });
+  jest.mocked(startAdRewardClaim).mockResolvedValue({ ...claim, ...(claimUnits ? { adUnitIds: claimUnits } : {}) });
+  const show = jest.fn().mockResolvedValue('dismissed');
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'sdk', show });
+  renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
+  await userEvent.setup().press(await screen.findByRole('button', { name: '광고 보고 20P 받기' }));
+  await waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+  expect(show).toHaveBeenCalledWith(claim.ssv, expect.objectContaining({ aborted: false }), expected);
+});
+
+/** 현재 플랫폼에만 단위가 없고 다른 플랫폼에는 있는 보상. */
+const otherPlatformOnly = () => (Platform.OS === 'ios' ? { android: 'unit-android', ios: '  ' } : { android: null, ios: 'unit-ios' });
+
+test('an SDK build skips a reward whose ad unit exists only for the other platform', async () => {
+  jest.mocked(getAdRewardOffers).mockResolvedValue({ offers: [
+    { uuid: 'offer-bonus', rewardPoints: 50, dailyLimit: 2, remainingToday: 2, adUnitIds: otherPlatformOnly() },
+    { ...offer(), adUnitIds: { android: 'unit-android', ios: 'unit-ios' } },
+  ] });
+  const show = jest.fn().mockResolvedValue('dismissed');
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'sdk', show });
+  renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
+  await userEvent.setup().press(await screen.findByRole('button', { name: '광고 보고 20P 받기' }));
+  expect(startAdRewardClaim).toHaveBeenCalledWith('offer-1');
+  expect(startAdRewardClaim).not.toHaveBeenCalledWith('offer-bonus');
+});
+
+test('an SDK build still picks a reward with no ad unit on either platform so the build unit is used', async () => {
+  jest.mocked(getAdRewardOffers).mockResolvedValue({ offers: [
+    { uuid: 'offer-bonus', rewardPoints: 50, dailyLimit: 2, remainingToday: 2, adUnitIds: { android: null, ios: ' ' } },
+    offer(),
+  ] });
+  const show = jest.fn().mockResolvedValue('dismissed');
+  jest.mocked(getAdRewardPlayer).mockReturnValue({ kind: 'sdk', show });
+  renderPoints(makeSession(makeUser('user-a'), 1234, 1), 'charge');
+  await userEvent.setup().press(await screen.findByRole('button', { name: '광고 보고 50P 받기' }));
+  expect(startAdRewardClaim).toHaveBeenCalledWith('offer-bonus');
 });
 
 test('guardian consent denial shows the reason without showing an ad or crediting points', async () => {

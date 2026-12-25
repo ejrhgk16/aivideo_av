@@ -64,3 +64,26 @@
 .successTitle:focus {
   outline: none;
 }
+
+/* Groups every input so the whole form can be disabled while sending; laid out like the form itself. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fileProgress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.progressBar {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+}

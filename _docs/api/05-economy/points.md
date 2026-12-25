@@ -98,8 +98,10 @@ Access JWT가 필요하다. 사용자와 페이지 소유자는 검증된 JWT에
 
 | HTTP | errorCode | errorName | 의미 |
 | --- | --- | --- | --- |
+| 403 | `ONBOARDING_REQUIRED` | `OnboardingRequired` | 유료 회차 신규 구매에 필요한 온보딩 미완료 |
+| 403 | `GUARDIAN_CONSENT_REQUIRED` | `GuardianConsentRequired` | 유료 회차 신규 구매에 필요한 보호자 동의 미완료 |
 | 404 | `POINT_WALLET_NOT_FOUND` | `PointWalletNotFound` | 지갑이 없음 |
-| 404 | `POINT_EPISODE_NOT_FOUND` | `PointEpisodeNotFound` | 회차 없음, 비공개 또는 공개 예정 |
+| 404 | `POINT_EPISODE_NOT_FOUND` | `PointEpisodeNotFound` | 회차 없음, 비공개, 공개 예정 또는 유료 회차 신규 구매 시 해당 회차의 `FULL` 본편 영상 행이 없음 |
 | 409 | `POINT_INSUFFICIENT_BALANCE` | `InsufficientPoints` | 잔액 부족 |
 | 401 | `AUTH_INVALID_TOKEN` | `InvalidToken` | Access JWT 누락·오류 |
 

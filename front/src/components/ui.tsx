@@ -81,22 +81,27 @@ export function EmptyState({ title, description, action, onAction }: {
   title: string; description: string; action?: string; onAction?: () => void;
 }) {
   const styles = useStyles();
-  return <View style={styles.empty}><Peeka slot="empty" size={96} /><AppText weight="bold" style={styles.emptyTitle}>{title}</AppText><AppText style={styles.emptyCopy}>{description}</AppText>{action && onAction ? <Button label={action} onPress={onAction} /> : null}</View>;
+  return <View style={styles.empty}><Peeka slot="empty" size={68} /><AppText weight="bold" style={styles.emptyTitle}>{title}</AppText><AppText style={styles.emptyCopy}>{description}</AppText>{action && onAction ? <Button label={action} onPress={onAction} /> : null}</View>;
 }
 
 // 자리마다 그림 파일을 따로 둔다. 그림을 바꾸려면 assets/images/peeka/의 같은 이름 파일만 교체한다.
 const peekaImages = {
   logo: require('../../assets/images/peeka/logo.png'),
-  strip: require('../../assets/images/peeka/strip.png'),
-  loading: require('../../assets/images/peeka/loading.png'),
-  loadingEgg: require('../../assets/images/peeka/loading-egg.png'),
-  empty: require('../../assets/images/peeka/empty.png'),
-  locked: require('../../assets/images/peeka/locked.png'),
+  strip: require('../../assets/images/peeka/strip.webp'),
+  loading: require('../../assets/images/peeka/loading.webp'),
+  loadingEgg: require('../../assets/images/peeka/loading-egg.webp'),
+  empty: require('../../assets/images/peeka/empty.webp'),
+  locked: require('../../assets/images/peeka/locked.webp'),
 };
 
-/** peeka 마스코트(알에서 빼꼼 내다보는 병아리). 장식이라 스크린리더에서는 숨긴다. */
+/** peeka 마스코트(알에서 빼꼼 내다보는 병아리). 장식이라 스크린리더에서는 숨긴다.
+ * 로고는 자체 배경이 있어 그대로 두고, 상황별 그림은 같은 둥근 프레임에 담는다. size는 프레임 바깥 크기다. style은 로고에만 쓴다. */
 export function Peeka({ slot, size, style }: { slot: keyof typeof peekaImages; size: number; style?: StyleProp<ImageStyle> }) {
-  return <Image source={peekaImages[slot]} accessible={false} aria-hidden contentFit="contain" style={[{ width: size, height: size }, style]} />;
+  const styles = useStyles();
+  if (slot === 'logo') return <Image source={peekaImages[slot]} accessible={false} aria-hidden contentFit="contain" style={[{ width: size, height: size }, style]} />;
+  return <View testID={`peeka-frame-${slot}`} accessible={false} aria-hidden style={[styles.peekaFrame, { width: size, height: size }]}>
+    <Image source={peekaImages[slot]} accessible={false} aria-hidden contentFit="contain" style={styles.peekaImage} />
+  </View>;
 }
 
 export function LoadingState({ compact = false }: { compact?: boolean }) {
@@ -112,6 +117,9 @@ export function LoadingState({ compact = false }: { compact?: boolean }) {
 }
 
 const useStyles = createThemedStyles((colors) => ({
+  // 상황별 그림 프레임: accent에 투명도 약 8%(14)를 붙인 연보라 틴트.
+  peekaFrame: { padding: 2, borderRadius: radius.md, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.border, backgroundColor: colors.accent + '14', overflow: 'hidden' },
+  peekaImage: { flex: 1 },
   text: { color: colors.text, ...textSizes.body16 },
   page: { flex: 1, backgroundColor: colors.background },
   content: { width: '100%', maxWidth: 960, alignSelf: 'center', padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.lg },

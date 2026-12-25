@@ -2,7 +2,7 @@ import { fireEvent, render, renderHook, screen } from '@testing-library/react-na
 import { StyleSheet, useColorScheme, View } from 'react-native';
 import { palettes } from '@/common/theme/tokens';
 import { createThemedStyles, useColors, useColorSchemeName } from '@/common/theme/theme';
-import { AppText, Button, EmptyState, SectionTitle } from '@/components/ui';
+import { AppText, Button, EmptyState, Peeka, SectionTitle } from '@/components/ui';
 import { AppTopBar } from '@/components/AppTopBar';
 import { ThemeProvider } from '@/common/theme/ThemeProvider';
 import { readThemePreference, writeThemePreference } from '@/common/storage/themePreferenceStorage';
@@ -105,6 +105,17 @@ describe('공통 부품', () => {
     render(<EmptyState title="저장한 작품이 없어요" description="마음에 드는 작품을 저장해 보세요." />);
     expect(screen.getByText('저장한 작품이 없어요')).toBeOnTheScreen();
     expect(screen.getByText('마음에 드는 작품을 저장해 보세요.')).toBeOnTheScreen();
+  });
+
+  test('상황별 peeka 그림은 같은 둥근 프레임에 담고 로고는 프레임 없이 둔다', () => {
+    const colors = palettes.light;
+    render(<><Peeka slot="empty" size={68} /><Peeka slot="locked" size={60} /><Peeka slot="logo" size={32} /></>);
+    for (const [slot, size] of [['empty', 68], ['locked', 60]] as const) {
+      expect(StyleSheet.flatten(screen.getByTestId(`peeka-frame-${slot}`, { includeHiddenElements: true }).props.style)).toMatchObject({
+        width: size, height: size, padding: 2, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: `${colors.accent}14`, overflow: 'hidden',
+      });
+    }
+    expect(screen.queryByTestId('peeka-frame-logo', { includeHiddenElements: true })).toBeNull();
   });
 });
 

@@ -17,6 +17,7 @@ import type { DramaContent } from '@/features/drama/dramaResponses';
 import type { EpisodePlayback } from '@/features/playback/playbackResponses';
 import type { User } from '@/features/user/sessionClient';
 import { mockVideoPlayers } from '../support/video';
+import { palettes } from '@/common/theme/tokens';
 import { PlaybackScreenEpisode } from '@/screens/playbackScreen_episode';
 
 jest.mock('@/features/drama/dramaContent', () => ({ getDramaContent: jest.fn() }));
@@ -681,6 +682,111 @@ test('hides the current caption on video error and replaces it after a session c
   expect(await screen.findByText('다음 회차 자막')).toBeOnTheScreen();
 });
 
+test('captions sit above the bottom controls while they show and drop to the video bottom when hidden', async () => {
+  mockSubtitleFiles({ [koreanSubtitle.url]: 'WEBVTT\n\n00:00.000 --> 00:04.000\n회차 자막' });
+  const view = renderEpisode();
+  await resolvePlayback(view, { ...playback, subtitles: [koreanSubtitle] });
+  emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'timeUpdate', { currentTime: 1 });
+  expect(await screen.findByText('회차 자막')).toBeOnTheScreen();
+  fireEvent(screen.getByTestId('playback-bottom-controls'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 240 } } });
+  expect(screen.getByTestId('subtitle-overlay')).toHaveStyle({ bottom: 248 });
+
+  fireEvent.press(screen.getByLabelText('재생 컨트롤 표시 또는 숨기기'));
+  expect(screen.queryByTestId('playback-bottom-controls')).toBeNull();
+  expect(screen.getByTestId('subtitle-overlay')).toHaveStyle({ bottom: 40 });
+});
+
+test('the video error message sits on the theme background so its text stays readable', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'statusChange', { status: 'error' });
+  expect(screen.getByTestId('playback-error')).toHaveStyle({ backgroundColor: palettes.light.background });
+});
+
+test('video error keeps the back action and retry loads a fresh playback URL into a new player', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  const failedPlayer = mockVideoPlayers[mockVideoPlayers.length - 1];
+  emit(failedPlayer, 'statusChange', { status: 'error' });
+  expect(screen.getByText('영상을 재생할 수 없어요')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '뒤로 가기' })).toBeOnTheScreen();
+
+  await userEvent.setup().press(screen.getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(getEpisodePlayback).toHaveBeenCalledTimes(2));
+  await resolvePlayback(view, { ...playback, url: 'https://cdn.example.test/episode-fresh.mp4' });
+  expect(screen.queryByText('영상을 재생할 수 없어요')).not.toBeOnTheScreen();
+  const freshPlayer = mockVideoPlayers[mockVideoPlayers.length - 1];
+  expect(freshPlayer).not.toBe(failedPlayer);
+  expect(freshPlayer.source).toBe('https://cdn.example.test/episode-fresh.mp4');
+  expect(freshPlayer.play).toHaveBeenCalled();
+});
+
+test('shows a buffering indicator while the player is loading and clears it on ready or error', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  const player = mockVideoPlayers[mockVideoPlayers.length - 1];
+  expect(screen.queryByRole('progressbar', { name: '영상 불러오는 중' })).toBeNull();
+  emit(player, 'statusChange', { status: 'loading' });
+  expect(screen.getByRole('progressbar', { name: '영상 불러오는 중' })).toBeOnTheScreen();
+  emit(player, 'statusChange', { status: 'readyToPlay' });
+  expect(screen.queryByRole('progressbar', { name: '영상 불러오는 중' })).toBeNull();
+  emit(player, 'statusChange', { status: 'loading' });
+  expect(screen.getByRole('progressbar', { name: '영상 불러오는 중' })).toBeOnTheScreen();
+  emit(player, 'statusChange', { status: 'error' });
+  expect(screen.queryByRole('progressbar', { name: '영상 불러오는 중' })).toBeNull();
+  expect(screen.getByText('영상을 재생할 수 없어요')).toBeOnTheScreen();
+});
+
+test('while buffering the center button keeps play/pause and shows the loading indicator in its place', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  const player = mockVideoPlayers[mockVideoPlayers.length - 1];
+  emit(player, 'statusChange', { status: 'loading' });
+  expect(screen.getAllByRole('progressbar', { name: '영상 불러오는 중' })).toHaveLength(1);
+  fireEvent.press(screen.getByRole('button', { name: '일시정지' }));
+  expect(player.pause).toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: '재생' })).toBeOnTheScreen();
+  expect(screen.getAllByRole('progressbar', { name: '영상 불러오는 중' })).toHaveLength(1);
+
+  fireEvent.press(screen.getByLabelText('재생 컨트롤 표시 또는 숨기기'));
+  expect(screen.queryByRole('button', { name: '재생' })).toBeNull();
+  expect(screen.getAllByRole('progressbar', { name: '영상 불러오는 중' })).toHaveLength(1);
+});
+
+test('controls auto-hide after 4 seconds only while playing and stay while paused', async () => {
+  jest.useFakeTimers();
+  try {
+    const view = renderEpisode();
+    await resolvePlayback(view);
+    fireEvent.press(screen.getByRole('button', { name: '일시정지' }));
+    act(() => { jest.advanceTimersByTime(5000); });
+    expect(screen.getByRole('button', { name: '닫기' })).toBeOnTheScreen();
+
+    fireEvent.press(screen.getByRole('button', { name: '재생' }));
+    act(() => { jest.advanceTimersByTime(4000); });
+    expect(screen.queryByRole('button', { name: '닫기' })).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('재생 컨트롤 표시 또는 숨기기'));
+    expect(screen.getByRole('button', { name: '닫기' })).toBeOnTheScreen();
+    fireEvent.press(screen.getByLabelText('재생 컨트롤 표시 또는 숨기기'));
+    expect(screen.queryByRole('button', { name: '닫기' })).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('video error retry still routes a now-denied episode to the episode list', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  emit(mockVideoPlayers[mockVideoPlayers.length - 1], 'statusChange', { status: 'error' });
+  await userEvent.setup().press(screen.getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(getEpisodePlayback).toHaveBeenCalledTimes(2));
+  act(() => playbackRequests[1].reject(new ApiError(403, 'EPISODE_ACCESS_DENIED')));
+  expect(await screen.findByText('구매 후 재생할 수 있어요')).toBeOnTheScreen();
+  await userEvent.setup().press(screen.getByRole('button', { name: '회차 보기' }));
+  await waitFor(() => expect(view.getPathnameWithParams()).toBe('/drama/drama-1?tab=episodes'));
+});
+
 type Episode = DramaContent['episodes'][number];
 const endEpisode = (overrides: Partial<Episode> & Pick<Episode, 'uuid' | 'episodeNumber'>): Episode => ({
   title: null, synopsis: null, durationMs: 90_000, videoUuid: `video-${overrides.episodeNumber}`, isSaved: false,
@@ -697,6 +803,17 @@ async function playToEnd(episodes: Episode[], session = makeSession()) {
   await act(async () => { player.emit('playToEnd', {}); });
   return { view, player };
 }
+
+test('end card does not sell or skip a next episode without a full video', async () => {
+  await playToEnd([
+    endEpisode({ uuid: 'episode-1', episodeNumber: 1 }),
+    endEpisode({ uuid: 'episode-2', episodeNumber: 2, pricePoints: 50, isUnlocked: false, videoUuid: null }),
+    endEpisode({ uuid: 'episode-3', episodeNumber: 3 }),
+  ]);
+  expect(screen.getByText('2화 준비 중')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /2화 열기|3화 보기/ })).toBeNull();
+  expect(screen.getByRole('button', { name: '처음부터 다시 보기' })).toBeOnTheScreen();
+});
 
 test('end card offers the free next episode with one primary and never advances by itself', async () => {
   const { view, player } = await playToEnd([
@@ -756,6 +873,7 @@ test('end card offers an ad reward to a member without enough points and applies
   jest.mocked(getAdRewardOffers).mockReturnValue(offers.promise);
   jest.mocked(startAdRewardClaim).mockResolvedValue({
     claimUuid: 'claim-1', offerUuid: 'offer-1', rewardPoints: 20, expiresAt: '2026-12-03T00:30:00.000Z',
+    adUnitIds: { android: 'unit-android', ios: 'unit-ios' },
     ssv: { userId: 'hash', customData: 'claim-1' },
   });
   jest.mocked(completeAdRewardClaim).mockResolvedValue({ claimUuid: 'claim-1', status: 'COMPLETED', rewardPoints: 20, availablePoints: 30 });
@@ -772,7 +890,8 @@ test('end card offers an ad reward to a member without enough points and applies
   const player = jest.mocked(getAdRewardPlayer).mock.results[0].value as { show: jest.Mock };
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   expect(session.setPoints).toHaveBeenCalledWith(30);
-  expect(player.show).toHaveBeenCalledWith({ userId: 'hash', customData: 'claim-1' }, expect.objectContaining({ aborted: false }));
+  expect(player.show).toHaveBeenCalledWith({ userId: 'hash', customData: 'claim-1' }, expect.objectContaining({ aborted: false }),
+    { android: 'unit-android', ios: 'unit-ios' });
   expect(completeAdRewardClaim).toHaveBeenCalledWith('claim-1');
   expect(short.view.getPathname()).toBe('/episode/episode-1');
 });

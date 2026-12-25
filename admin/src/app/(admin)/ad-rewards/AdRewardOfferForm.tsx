@@ -5,7 +5,13 @@ import { useState, useTransition } from "react";
 import { Field } from "@/components/ui";
 import ui from "@/components/ui.module.css";
 import type { AdRewardOfferRow } from "@/lib/adRewards";
-import { AD_REWARD_LIMITS, type AdRewardOfferInput } from "@/lib/adRewardValidation";
+import {
+  AD_REWARD_LIMITS,
+  AD_UNIT_FIELDS,
+  AD_UNIT_MAX_LENGTH,
+  missingAdUnitPlatforms,
+  type AdRewardOfferInput,
+} from "@/lib/adRewardValidation";
 import { saveAdRewardOffer, type SavedAdRewardOffer } from "./actions";
 
 const kstFormat = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" });
@@ -16,10 +22,13 @@ export function AdRewardOfferForm({ offer }: { offer: AdRewardOfferRow }) {
     rewardPoints: String(offer.rewardPoints),
     dailyLimit: String(offer.dailyLimit),
     isActive: offer.isActive,
+    adUnitIdAndroid: offer.adUnitIdAndroid ?? "",
+    adUnitIdIos: offer.adUnitIdIos ?? "",
   });
   const [result, setResult] = useState<SavedAdRewardOffer>({});
   const [pending, startTransition] = useTransition();
   const id = (field: string) => `${offer.uuid}-${field}`;
+  const missingUnits = missingAdUnitPlatforms(input);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -60,6 +69,30 @@ export function AdRewardOfferForm({ offer }: { offer: AdRewardOfferRow }) {
           </Field>
         ))}
       </div>
+      <div className={ui.row}>
+        {(["adUnitIdAndroid", "adUnitIdIos"] as const).map((field) => (
+          <Field
+            key={field}
+            label={AD_UNIT_FIELDS[field].label}
+            htmlFor={id(field)}
+            error={result.errors?.[field]}
+            hint="ca-app-pub-…/… · 비우면 이 플랫폼 앱에는 보이지 않아요"
+          >
+            <input
+              id={id(field)}
+              className={ui.input}
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={AD_UNIT_MAX_LENGTH}
+              placeholder="ca-app-pub-0000000000000000/0000000000"
+              value={input[field]}
+              aria-invalid={result.errors?.[field] ? true : undefined}
+              onChange={(event) => setInput({ ...input, [field]: event.target.value })}
+            />
+          </Field>
+        ))}
+      </div>
       <label className={ui.row}>
         <input
           type="checkbox"
@@ -68,6 +101,11 @@ export function AdRewardOfferForm({ offer }: { offer: AdRewardOfferRow }) {
         />
         앱에 노출(활성)
       </label>
+      {missingUnits.length ? (
+        <p role="note" className={ui.hint}>
+          주의: 활성 상태지만 {missingUnits.join("·")} 광고 단위가 비어 있어요. 그 플랫폼 앱에는 이 보상이 보이지 않아요.
+        </p>
+      ) : null}
       <div className={ui.row}>
         <button type="submit" className={ui.button} disabled={pending}>
           {pending ? "저장 중…" : "저장"}

@@ -1,6 +1,17 @@
-import { admobAppId } from '../../app.config';
+import type { ConfigContext } from 'expo/config';
+import appConfig, { admobAppId } from '../../app.config';
 
 const env = (values: Record<string, string>) => values as unknown as NodeJS.ProcessEnv;
+
+it('passes SKAdNetwork ids to the AdMob plugin and keeps the app.json plugins', () => {
+  const { plugins } = appConfig({ config: { name: 'PEEKA', slug: 'peeka', plugins: ['expo-router'] } } as unknown as ConfigContext);
+  expect(plugins?.[0]).toBe('expo-router');
+  const [name, options] = plugins?.[1] as [string, { skAdNetworkItems: string[] }];
+  expect(name).toBe('react-native-google-mobile-ads');
+  expect(options.skAdNetworkItems).toContain('cstr6suwn9.skadnetwork');
+  expect(new Set(options.skAdNetworkItems).size).toBe(options.skAdNetworkItems.length);
+  for (const id of options.skAdNetworkItems) expect(id).toMatch(/^[a-z0-9]{10}\.skadnetwork$/);
+});
 
 describe('AdMob app ids in the Expo config', () => {
   it('uses the configured app ids', () => {

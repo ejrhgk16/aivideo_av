@@ -31,5 +31,7 @@ describe("security headers", () => {
     // Uploads and media previews go to S3; nothing else is fetched from outside.
     expect(directives["connect-src"]).toContain("https:");
     expect(directives["img-src"]).toContain("https:");
+    // Peeka loops and the logo are served from public/ on the same origin.
+    expect(directives["img-src"].split(" ")).toContain("'self'");
   });
 });

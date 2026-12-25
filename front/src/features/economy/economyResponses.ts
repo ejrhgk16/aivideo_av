@@ -31,11 +31,15 @@ export type PointBalanceResponse = {
   availablePoints: number;
 };
 
+/** 보상마다 서버가 정한 플랫폼별 보상형 광고 단위. SSV는 이 단위의 콜백만 지급한다. */
+export type AdRewardAdUnitIds = { android: string | null; ios: string | null };
+
 export type AdRewardOffer = {
   uuid: string;
   rewardPoints: number;
   dailyLimit: number;
   remainingToday: number;
+  adUnitIds?: AdRewardAdUnitIds;
 };
 
 export type AdRewardOfferList = {
@@ -46,6 +50,7 @@ export type AdRewardClaimStart = {
   claimUuid: string;
   offerUuid: string;
   rewardPoints: number;
+  adUnitIds?: AdRewardAdUnitIds;
   expiresAt: string;
   ssv: { userId: string; customData: string };
 };

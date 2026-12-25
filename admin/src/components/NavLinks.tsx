@@ -10,6 +10,7 @@ const nav: { href: string; label: string; short: string; icon: IconName }[] = [
   { href: "/", label: "프로젝트 목록", short: "목록", icon: "grid" },
   { href: "/upload", label: "새 업로드", short: "업로드", icon: "upload" },
   { href: "/ad-rewards", label: "광고 보상", short: "광고", icon: "gift" },
+  { href: "/guardian-consents", label: "보호자 동의", short: "동의", icon: "shield" },
 ];
 
 export function NavLinks() {

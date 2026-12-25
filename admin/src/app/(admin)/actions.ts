@@ -4,17 +4,25 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireOperator, signOut } from "@/lib/auth";
-import { hideCampaign, hideProject, publishCampaign, publishProject, type StatusChangeResult } from "@/lib/publish";
+import {
+  hideCampaign,
+  hideProject,
+  publishCampaign,
+  publishProject,
+  unpublishCampaign,
+  unpublishProject,
+  type StatusChangeResult,
+} from "@/lib/publish";
 
 export async function logout() {
   await signOut();
   redirect("/login");
 }
 
-const statusChanges = { publishProject, publishCampaign, hideProject, hideCampaign };
+const statusChanges = { publishProject, publishCampaign, hideProject, hideCampaign, unpublishProject, unpublishCampaign };
 export type StatusChange = keyof typeof statusChanges;
 
-/** Publish or cancel buttons on the project and campaign screens. uuid is the project or campaign uuid. */
+/** Publish, cancel and emergency stop buttons on the project and campaign screens. uuid is the project or campaign uuid. */
 export async function changeStatus(change: StatusChange, uuid: string): Promise<StatusChangeResult> {
   await requireOperator();
   if (!Object.hasOwn(statusChanges, change) || typeof uuid !== "string") return { error: "요청을 처리하지 못했어요." };

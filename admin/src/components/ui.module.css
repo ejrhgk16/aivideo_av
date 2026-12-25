@@ -1,4 +1,7 @@
-/* Shared admin UI. Layout and spacing follow the front app's admin prototype (adminUi.tsx). */
+/*
+ * Shared admin UI in the app's look: white page and cards, gray sidebar and secondary surfaces, purple only for the
+ * primary button and the selected item. Corners: 10px for controls (buttons, inputs, menu items), 12px for cards.
+ */
 
 .shell {
   display: flex;
@@ -49,7 +52,7 @@
   padding: 0 4px;
   border: 1px solid var(--border-strong);
   border-radius: 3px;
-  color: var(--muted);
+  color: var(--muted-on-surface);
   font-size: 11px;
   font-weight: 700;
   line-height: 16px;
@@ -66,7 +69,7 @@
   border: 0;
   border-radius: 10px;
   background: none;
-  color: var(--muted);
+  color: var(--muted-on-surface);
   font-weight: 500;
   cursor: pointer;
 }
@@ -76,9 +79,10 @@
 }
 
 .navActive {
-  background: var(--elevated);
+  background: var(--accent-soft);
   box-shadow: inset 3px 0 0 var(--accent);
   color: var(--text);
+  font-weight: 600;
 }
 
 .navActive svg {
@@ -97,7 +101,7 @@
   overflow: hidden;
   padding: 0 12px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--muted-on-surface);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -195,8 +199,8 @@
   gap: 14px;
   padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface);
+  border-radius: 12px;
+  background: var(--card);
 }
 
 .panelHead {
@@ -233,7 +237,7 @@
 .tabs {
   display: flex;
   padding: 4px;
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
 }
 
@@ -242,13 +246,13 @@
   align-items: center;
   min-height: 36px;
   padding: 0 14px;
-  border-radius: 9px;
+  border-radius: 7px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--muted-on-surface);
 }
 
 .tabActive {
-  background: var(--elevated);
+  background: var(--card);
   box-shadow: inset 0 -2px 0 var(--accent);
   color: var(--text);
   font-weight: 600;
@@ -266,8 +270,8 @@
   gap: 4px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
+  border-radius: 12px;
+  background: var(--card);
 }
 
 .kpiValue {
@@ -345,7 +349,7 @@
 .buttonSecondary,
 .buttonSecondary:hover:not(:disabled) {
   border-color: var(--border-strong);
-  background: var(--elevated);
+  background: var(--card);
   color: var(--text);
 }
 
@@ -432,9 +436,10 @@ textarea.input {
 
 .table th {
   height: 40px;
+  background: var(--surface);
   font-size: 12px;
   font-weight: 500;
-  color: var(--muted);
+  color: var(--muted-on-surface);
 }
 
 .table td {
@@ -557,4 +562,41 @@ textarea.input {
   .content {
     padding: 20px 16px;
   }
+}
+
+/* Peeka in a squircle frame, as the app's Peeka. Decorative: the image has empty alt and the frame is hidden. */
+.peeka {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--peeka-frame);
+  overflow: hidden;
+}
+
+.peeka img {
+  display: block;
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+/* A notice or empty state with Peeka beside the copy. */
+.withPeeka {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.noticeBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.withPeeka > :last-child {
+  flex: 1;
+  min-width: 0;
 }

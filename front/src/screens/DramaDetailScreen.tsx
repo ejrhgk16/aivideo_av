@@ -7,6 +7,7 @@ import { EpisodeUnlockDialog } from '@/components/EpisodeUnlockDialog';
 import { ApiError, SessionChangedError } from '@/common/http/api';
 import { resolveApiImageUrl } from '@/common/media';
 import { createThemedStyles, useColors } from '@/common/theme/theme';
+import { LinearGradient } from 'expo-linear-gradient';
 import { radius, spacing, textSizes } from '@/common/theme/tokens';
 import { getErrorMessage } from '@/common/http/errorMessages';
 import { getDramaContent, type DramaContent } from '@/features/drama/dramaContent';
@@ -30,6 +31,7 @@ function findWatchingEpisode(episodes: Episode[]) {
 
 function episodeLabel(episode: Episode, watching: boolean) {
   const title = episode.title && episode.title !== `${episode.episodeNumber}화` ? ` ${episode.title}` : '';
+  if (!episode.videoUuid) return `${episode.episodeNumber}화${title}, 준비 중`;
   const state = episode.pricePoints === 0 ? '무료' : episode.isUnlocked ? '열림' : `잠김, ${episode.pricePoints}포인트로 열기`;
   return [`${episode.episodeNumber}화${title}`, watching ? '보는 중' : null, state].filter(Boolean).join(', ');
 }
@@ -129,7 +131,8 @@ export function DramaDetailScreen({ id }: { id: string }) {
     <Page contentStyle={styles.page} scrollRef={scrollRef}>
       <View style={styles.hero}>
         {coverUrl && !imageFailed ? <Image source={{ uri: coverUrl }} accessibilityLabel={`${drama.title} 상세 표지`} contentFit="cover" style={StyleSheet.absoluteFill} onError={() => setImageFailed(true)} /> : <View style={[StyleSheet.absoluteFill, styles.imagePlaceholder]}><Icon name="image" size={30} color={colors.muted} /><AppText style={styles.imagePlaceholderText}>표지 이미지가 없어요</AppText></View>}
-        <View pointerEvents="none" style={styles.heroShade} />
+        {/* 홈 대표 작품처럼 아래쪽만 어둡게 해 제작사 글자를 읽게 하고 표지 윗부분은 그대로 보인다. */}
+        <LinearGradient pointerEvents="none" colors={['transparent', colors.mediaBack]} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
         <Pressable style={styles.back} accessibilityRole="button" accessibilityLabel="뒤로 가기" onPress={back}><Icon name="chevron-left" size={27} color={colors.onMedia} /></Pressable>
         {drama.productionCompany ? <AppText weight="medium" style={styles.studio}>{drama.productionCompany}</AppText> : null}
       </View>
@@ -153,10 +156,11 @@ export function DramaDetailScreen({ id }: { id: string }) {
             onLayout={watching && row.includes(watching) ? (event) => measureWatching({ row: event.nativeEvent.layout }) : undefined}>
             {row.map((episode) => {
               const isWatching = episode === watching;
-              const available = episode.pricePoints === 0 || episode.isUnlocked;
-              return <Pressable key={episode.uuid} style={[styles.episode, available && styles.availableEpisode, isWatching && styles.watchingEpisode]} accessibilityRole="button" accessibilityLabel={episodeLabel(episode, isWatching)} onPress={() => openEpisode(episode)}>
+              const available = !!episode.videoUuid && (episode.pricePoints === 0 || episode.isUnlocked);
+              return <Pressable key={episode.uuid} disabled={!episode.videoUuid} style={[styles.episode, available && styles.availableEpisode, isWatching && styles.watchingEpisode]} accessibilityRole="button" accessibilityLabel={episodeLabel(episode, isWatching)} onPress={() => openEpisode(episode)}>
                 <AppText weight="semibold" style={[styles.episodeNumber, available && styles.availableEpisodeNumber, isWatching && styles.watchingEpisodeText]}>{episode.episodeNumber}</AppText>
-                {isWatching ? <AppText weight="semibold" style={styles.episodeState}>보는 중</AppText>
+                {!episode.videoUuid ? <AppText weight="semibold" style={styles.episodeState}>준비 중</AppText>
+                  : isWatching ? <AppText weight="semibold" style={styles.episodeState}>보는 중</AppText>
                   : episode.pricePoints === 0 ? <AppText weight="semibold" style={styles.episodeState}>무료</AppText>
                   : episode.isUnlocked ? <AppText weight="semibold" style={styles.episodeState}>열림</AppText>
                   : <View style={styles.lockedState}><Icon name="lock" size={11} color={colors.text} /><AppText weight="semibold" style={styles.episodeState}>{episode.pricePoints}P</AppText></View>}
@@ -192,41 +196,43 @@ export function DramaDetailScreen({ id }: { id: string }) {
 }
 
 const useStyles = createThemedStyles((colors) => ({
-  page: { paddingHorizontal: 22, paddingTop: 0, paddingBottom: 34, gap: 24 },
-  hero: { height: 290, marginHorizontal: -22, justifyContent: 'flex-end', overflow: 'hidden', backgroundColor: colors.surface },
-  heroShade: { ...StyleSheet.absoluteFill, backgroundColor: colors.mediaScrim },
-  imagePlaceholder: { alignItems: 'center', justifyContent: 'center', gap: 10 },
-  imagePlaceholderText: { color: colors.muted, fontSize: 12 },
-  back: { position: 'absolute', top: 14, left: 14, width: 44, height: 44, backgroundColor: colors.mediaBack, borderRadius: 24, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
-  studio: { color: colors.onMedia, fontSize: 12, lineHeight: 18, marginHorizontal: 22, marginBottom: 15 },
-  heading: { gap: 9 },
-  genres: { color: colors.muted, fontSize: 11, lineHeight: 17 },
-  title: { fontSize: 30, lineHeight: 40, letterSpacing: -1 },
-  meta: { fontSize: 12, lineHeight: 18, color: colors.muted },
+  // 좌우 여백은 다른 화면과 같은 16, 구역 사이는 24로 맞춘다.
+  page: { paddingHorizontal: spacing.md, paddingTop: 0, paddingBottom: spacing.xl, gap: spacing.lg },
+  hero: { height: 290, marginHorizontal: -spacing.md, justifyContent: 'flex-end', overflow: 'hidden', backgroundColor: colors.surface },
+  imagePlaceholder: { alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
+  imagePlaceholderText: { color: colors.muted, ...textSizes.caption12 },
+  back: { position: 'absolute', top: spacing.sm, left: spacing.sm, width: 44, height: 44, backgroundColor: colors.mediaBack, borderRadius: radius.pill, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
+  studio: { color: colors.onMedia, ...textSizes.caption12, marginHorizontal: spacing.md, marginBottom: spacing.md },
+  // 장르(12) · 제목(24) · 공개 회차(12) 세 단계로 위계를 나눈다.
+  heading: { gap: spacing.xxs },
+  genres: { color: colors.muted, ...textSizes.caption12 },
+  title: { ...textSizes.heading24 },
+  meta: { ...textSizes.caption12, color: colors.muted },
   tabs: { flexDirection: 'row', gap: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
-  tab: { minHeight: 46, justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  tab: { minHeight: 44, justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
   activeTab: { borderBottomColor: colors.text },
   tabLabel: { ...textSizes.label14, color: colors.muted },
   activeTabLabel: { color: colors.text },
-  section: { gap: 14, paddingTop: 3 },
-  synopsis: { fontSize: 14, lineHeight: 25, color: colors.text },
-  previewButton: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 15, marginTop: 9, backgroundColor: colors.elevated, borderWidth: 1, borderColor: colors.border, borderRadius: 11, borderCurve: 'continuous' },
+  section: { gap: spacing.md },
+  synopsis: { ...textSizes.body16, color: colors.text },
+  previewButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, backgroundColor: colors.elevated, borderWidth: 1, borderColor: colors.border, borderRadius: radius.pill, borderCurve: 'continuous' },
   disabledPreviewButton: { opacity: 0.45 },
-  previewButtonText: { flex: 1, fontSize: 12, lineHeight: 18 },
-  production: { flexDirection: 'row', alignItems: 'center', gap: 20, paddingTop: 5 },
-  productionLabel: { width: 45, color: colors.muted, fontSize: 11, lineHeight: 18 },
-  productionValue: { color: colors.text, fontSize: 12, lineHeight: 19 },
-  episodes: { gap: spacing.xs, paddingTop: 3 },
-  emptyEpisodes: { color: colors.muted, fontSize: 13, lineHeight: 21, paddingVertical: 10 },
+  previewButtonText: { flex: 1, ...textSizes.label14 },
+  production: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  productionLabel: { width: 48, color: colors.muted, ...textSizes.caption12 },
+  productionValue: { color: colors.text, ...textSizes.label14 },
+  episodes: { gap: spacing.xs },
+  emptyEpisodes: { color: colors.muted, ...textSizes.label14, paddingVertical: spacing.sm },
   // 한 줄 4칸. 칸에는 번호와 상태(무료 / 보는 중 / 열림 / 자물쇠 NP) 하나만 적는다.
   episodeRow: { flexDirection: 'row', gap: spacing.xs },
   emptyCell: { flex: 1 },
-  episode: { flex: 1, minHeight: 62, gap: spacing.xxs, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.md, borderCurve: 'continuous' },
-  availableEpisode: { backgroundColor: colors.surface },
+  // 잠긴 칸은 흰 바탕에 진한 테두리, 볼 수 있는 칸은 회색으로 채우고 테두리를 바탕과 같게, 보는 중인 칸은 글자색 두꺼운 테두리로 나눈다.
+  episode: { flex: 1, minHeight: 62, gap: spacing.xxs, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, borderWidth: 2, borderColor: colors.borderStrong, borderRadius: radius.md, borderCurve: 'continuous' },
+  availableEpisode: { backgroundColor: colors.surface, borderColor: colors.surface },
   watchingEpisode: { backgroundColor: colors.elevated, borderColor: colors.text },
   episodeNumber: { ...textSizes.label14, color: colors.muted, fontVariant: ['tabular-nums'] },
   availableEpisodeNumber: { color: colors.text },
   watchingEpisodeText: { color: colors.text },
-  episodeState: { ...textSizes.caption12, color: colors.text },
-  lockedState: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  episodeState: { ...textSizes.caption12, color: colors.text, fontVariant: ['tabular-nums'] },
+  lockedState: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
 }));

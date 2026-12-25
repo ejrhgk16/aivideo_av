@@ -58,6 +58,7 @@ const paths: Record<string, ReactNode> = {
       <polyline points="22 4 12 14.01 9 11.01" />
     </>
   ),
+  shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />,
 };
 
 export type IconName = keyof typeof paths;

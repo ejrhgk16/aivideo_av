@@ -29,11 +29,15 @@ function loadSdk(): GoogleMobileAds | null {
   }
 }
 
-function createSdkPlayer(ads: GoogleMobileAds, unitId: string): AdRewardPlayer {
+function createSdkPlayer(ads: GoogleMobileAds, configuredUnit: string): AdRewardPlayer {
   let initialized: Promise<unknown> | null = null;
+  const ios = Platform.OS === 'ios';
   return {
     kind: 'sdk',
-    show(ssv, signal) {
+    show(ssv, signal, adUnitIds) {
+      // 서버가 보상마다 정한 단위가 우선이다. 다른 단위로 본 광고의 SSV는 서버가 거절한다.
+      const rewardUnit = (ios ? adUnitIds?.ios : adUnitIds?.android)?.trim();
+      const unitId = rewardUnit || configuredUnit;
       return new Promise<AdRewardShowResult>((resolve, reject) => {
         let settled = false;
         let earned = false;

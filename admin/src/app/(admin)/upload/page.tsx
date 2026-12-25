@@ -15,7 +15,7 @@ export default async function UploadPage({ searchParams }: {
   const today = kstDate(new Date());
 
   return (
-    <Page title="업로드" breadcrumb={[{ label: "프로젝트 목록", href: `/?range=${range}` }, { label: "업로드" }]} narrow>
+    <Page title="업로드" breadcrumb={[{ label: "프로젝트 목록", href: `/?range=${range}` }, { label: "업로드" }]} sampleNotice={false} narrow>
       {/* A different ?projectId starts a fresh form. */}
       <UploadForm
         key={preset ?? "new"}

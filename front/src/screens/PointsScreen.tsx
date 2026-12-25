@@ -304,7 +304,7 @@ export function PointsScreen() {
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard} accessibilityRole="alert" accessibilityLabel={rewardTitle}>
           <AppText weight="semibold" style={styles.trial}>개발용 광고 화면</AppText>
-          <Peeka slot="loadingEgg" size={88} />
+          <Peeka slot="loadingEgg" size={60} />
           <AppText weight="bold" accessibilityRole="header" style={styles.modalTitle}>{rewardTitle}</AppText>
           <AppText style={styles.modalDescription} accessibilityLiveRegion="polite">
             {'광고가 끝나면 포인트를 받아요. '}

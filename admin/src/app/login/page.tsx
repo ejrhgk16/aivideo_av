@@ -11,15 +11,13 @@ export default async function LoginPage() {
   return (
     <main className={styles.screen}>
       <div className={styles.card}>
-        <p className={styles.brand}>
+        <h1 className={styles.brand}>
           <Image src="/logo.png" alt="" width={32} height={32} className={ui.brandLogo} />
           <span className={ui.brandText}>
             <span className={ui.wordmark}>peeka</span>
             <span className={ui.brandTag}>관리자</span>
           </span>
-        </p>
-        <h1 className={ui.title}>관리자 로그인</h1>
-        <p className={ui.muted}>운영자 계정만 들어올 수 있어요.</p>
+        </h1>
         <LoginForm />
       </div>
     </main>
