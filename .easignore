@@ -1,0 +1,71 @@
+# EAS Build archive ignore rules (replaces .gitignore when present).
+# Keep all gitignore rules plus exclude non-front directories and local artifacts.
+
+# Dependencies
+node_modules/
+front/node_modules/
+back/node_modules/
+admin/node_modules/
+
+# Build output
+dist/
+build/
+coverage/
+.next/
+*.tsbuildinfo
+
+# Expo / React Native
+.expo/
+.expo-shared/
+web-build/
+android/
+ios/
+front/android/
+front/ios/
+*.jks
+*.keystore
+
+# Environment files & secrets
+.env
+.env.*
+!.env.example
+
+# Logs and reports
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# IDE / OS / Temp
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Non-front monorepo directories & local artifacts
+/back/
+/admin/
+/web-prototype/
+/auth-prototype/
+/_docs/
+/tools/
+/output/
+/outputs/
+/evaluation-evidence/
+/evaluation-report.md
+/.claude/
+/.agents/
+/.github/
+/.playwright-mcp/
+/front/media/
+/front/tests/
+/reset-aivideo-mysql.bat
