@@ -249,4 +249,15 @@ describe('ReplaceWatchProgressEpisodeWithVideo migration', () => {
     await expect(migration.down(duplicate.queryRunner)).rejects.toThrow('multiple video records');
     expect(duplicate.state.calls.some((sql) => sql.includes('ALTER TABLE'))).toBe(false);
   });
+
+  it('accepts primary key columns returned in alphabetical INFORMATION_SCHEMA order (MySQL 9)', async () => {
+    const { queryRunner, state } = setup({ rows: [progress], videos: fullVideos });
+    state.table.columns.sort((left, right) => left.name.localeCompare(right.name));
+    expect(state.table.primaryColumns.map(({ name }) => name)).toEqual(['episode_id', 'user_id']);
+
+    await new ReplaceWatchProgressEpisodeWithVideo20261103000000().up(queryRunner);
+
+    expect(state.table.primaryColumns.map(({ name }) => name).sort()).toEqual(['user_id', 'video_id']);
+    expect(state.rows[0]?.video_id).toBe(20);
+  });
 });

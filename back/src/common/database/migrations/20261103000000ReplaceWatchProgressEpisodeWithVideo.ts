@@ -29,7 +29,8 @@ function assertSchema(
   const actualColumns = table.columns.map(({ name }) => name).sort();
   const userColumn = table.columns.find(({ name }) => name === 'user_id');
   const key = table.columns.find(({ name }) => name === keyColumn);
-  const primaryColumns = table.primaryColumns.map(({ name }) => name);
+  const primaryColumns = table.primaryColumns.map(({ name }) => name).sort();
+  const expectedPrimaryColumns = ['user_id', keyColumn].sort();
   const userRecentIndex = table.indices.find(({ name }) => name === userIndex);
   const keyLookupIndex = keyIndex
     ? table.indices.find(({ name }) => name === keyIndex)
@@ -39,7 +40,7 @@ function assertSchema(
     actualColumns.includes(otherColumn) ||
     userColumn?.type !== 'int' || userColumn.unsigned !== true || userColumn.isNullable ||
     key?.type !== 'int' || key.unsigned !== true || key.isNullable ||
-    primaryColumns.join(',') !== `user_id,${keyColumn}` ||
+    primaryColumns.join(',') !== expectedPrimaryColumns.join(',') ||
     !userRecentIndex ||
     userRecentIndex.columnNames.join(',') !== 'user_id,last_played_at' ||
     (keyIndex !== undefined && !keyLookupIndex) ||
