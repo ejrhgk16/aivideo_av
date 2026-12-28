@@ -90,7 +90,7 @@ npm --prefix admin run dev
 | --- | --- |
 | `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | 대상 MySQL 연결. 계정은 `root`가 아니라 admin 전용 최소 권한 계정을 쓴다([DB 계정](#db-계정)). `npm --prefix admin run dev`로 처음 띄울 때 `admin/.env.example`을 `admin/.env.local`로 복사해 채운다. 운영에서 `DB_USERNAME`이 `root`면 시작할 때 경고를 한 번 남긴다(동작은 그대로) |
 | `ADMIN_SESSION_SECRET` | 로그인 쿠키와 업로드 토큰 서명 키. 32자 이상 무작위 값 |
-| `AWS_REGION`, `S3_BUCKET` | 업로드 대상. 백엔드와 같은 값 |
+| `AWS_REGION`, `S3_BUCKET` | 업로드 대상. 백엔드와 같은 값. S3 호환 저장소(Railway Bucket 등)는 선택 변수 `AWS_ENDPOINT_URL`을 함께 설정 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | 관리자 전용 IAM 사용자 키. 비우면 SDK 기본 자격 증명 체인(IAM 역할 등). 아래 권한만 준다 |
 | `ADMIN_TRUST_PROXY` | 로그인 한도가 볼 클라이언트 IP. **운영 필수**: 관리자 앞단 프록시 수(로드밸런서 하나면 `1`) 또는 프록시 주소·대역 쉼표 목록(`loopback`, `linklocal`, `uniquelocal`, `10.0.0.0/8` 등). 운영에서 비거나 `false`·`0`·`true`이면 시작하지 않는다. `next dev`에서 비우면 `X-Forwarded-For`를 믿지 않고 모두 한 IP로 센다. 잘못된 대역은 첫 로그인에서 오류. 로컬에서 `next start`로 띄우거나 터널(cloudflared 등)로 열 때도 운영 모드이므로 넣는다(터널 하나면 `1`). [로그인](#로그인) 참고 |
 | `LOGIN_MAX_FAILURES`, `LOGIN_IP_MAX_FAILURES`, `LOGIN_FAILURE_WINDOW_SECONDS` | 선택. 로그인 실패 한도. 기본 5회(IP+아이디)·20회(IP)·900초. 1 이상 정수 |
