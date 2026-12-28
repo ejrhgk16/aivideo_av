@@ -15,15 +15,20 @@ export type ObjectStorage = {
 /** Time the browser has to start each PUT. */
 export const PUT_URL_EXPIRES_IN_SECONDS = 600;
 
-const globalForS3 = globalThis as unknown as { s3?: { client: S3Client; region: string } };
+const globalForS3 = globalThis as unknown as { s3?: { client: S3Client; region: string; endpoint?: string } };
 
 function s3Config() {
   const { AWS_REGION: region, S3_BUCKET: bucket } = process.env;
+  const endpoint = process.env.AWS_ENDPOINT_URL?.trim() || undefined;
   // Names only: the values are configuration, not something to print.
   if (!region || !bucket) throw new Error(`${!region ? "AWS_REGION" : "S3_BUCKET"} is not set for admin uploads.`);
-  if (globalForS3.s3?.region !== region) {
+  if (globalForS3.s3?.region !== region || globalForS3.s3?.endpoint !== endpoint) {
     // Without WHEN_REQUIRED the SDK adds a checksum of the empty presign body to the URL and S3 rejects the real PUT.
-    globalForS3.s3 = { client: new S3Client({ region, requestChecksumCalculation: "WHEN_REQUIRED" }), region };
+    globalForS3.s3 = {
+      client: new S3Client({ region, ...(endpoint ? { endpoint } : {}), requestChecksumCalculation: "WHEN_REQUIRED" }),
+      region,
+      endpoint,
+    };
   }
   return { client: globalForS3.s3.client, bucket };
 }

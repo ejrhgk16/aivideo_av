@@ -8,18 +8,20 @@ const URL_EXPIRES_IN_SECONDS = 3600;
 export class S3VideoUrlService {
   private readonly logger = new Logger(S3VideoUrlService.name);
   private client?: S3Client;
-  private clientRegion?: string;
+  private clientKey?: string;
 
   async createSignedGetUrl(storageKey: string): Promise<string> {
     const { AWS_REGION: region, S3_BUCKET: bucket } = process.env;
+    const endpoint = process.env.AWS_ENDPOINT_URL?.trim() || undefined;
     if (!region || !bucket) {
       this.logger.error(`Cannot sign media URL: ${!region ? 'AWS_REGION' : 'S3_BUCKET'} is not set`);
       throw new ServiceUnavailableException();
     }
 
-    if (!this.client || this.clientRegion !== region) {
-      this.client = new S3Client({ region });
-      this.clientRegion = region;
+    const nextKey = `${region}|${endpoint ?? ''}`;
+    if (!this.client || this.clientKey !== nextKey) {
+      this.client = new S3Client(endpoint ? { region, endpoint } : { region });
+      this.clientKey = nextKey;
     }
     try {
       return await getSignedUrl(
