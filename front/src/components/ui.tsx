@@ -58,7 +58,7 @@ export function Page({ children, header, scroll = true, style, contentStyle, scr
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.page, style]}>
       {header}
-      {scroll ? <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+      {scroll ? <ScrollView ref={scrollRef} style={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.content, contentStyle]}>{children}</ScrollView>
         : <View style={[styles.content, { flex: 1 }, contentStyle]}>{children}</View>}
     </SafeAreaView>
@@ -122,6 +122,7 @@ const useStyles = createThemedStyles((colors) => ({
   peekaImage: { flex: 1 },
   text: { color: colors.text, ...textSizes.body16 },
   page: { flex: 1, backgroundColor: colors.background },
+  scroll: { flex: 1 },
   content: { width: '100%', maxWidth: 960, alignSelf: 'center', padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.lg },
   button: { minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderRadius: radius.pill, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
   primary: { backgroundColor: colors.accent },
