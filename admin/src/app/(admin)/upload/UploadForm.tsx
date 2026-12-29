@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 
 import { Icon } from "@/components/Icon";
 import { Field, Panel, PeekaMascot } from "@/components/ui";
@@ -117,20 +117,48 @@ function Choice({ name, value, label, checked, onChange }: {
   );
 }
 
-function FileField({ id, label, accept, required, error, hint, file, onPick }: {
+function FileField({ id, label, accept, required, disabled, error, hint, file, onPick }: {
   id: string;
   label: string;
   accept: string;
   required?: boolean;
+  disabled?: boolean;
   error?: string;
   hint?: string;
   file: File | null;
   onPick: (file: File) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    if (disabled) return;
+    event.dataTransfer.dropEffect = "copy";
+    if (!dragging) setDragging(true);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setDragging(false);
+    if (disabled) return;
+    const dropped = event.dataTransfer.files?.[0];
+    if (dropped) onPick(dropped);
+  }
+
   return (
     <Field label={label} required={required} error={error} hint={hint}>
-      <div className={ui.row}>
+      <div
+        className={`${styles.dropZone} ${dragging ? styles.dropZoneActive : ""} ${disabled ? styles.dropZoneDisabled : ""}`}
+        onDragEnter={handleDragOver}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
         {/* No name attribute: the file goes straight to S3, never through the server action. */}
         <input
           ref={input}
@@ -149,21 +177,26 @@ function FileField({ id, label, accept, required, error, hint, file, onPick }: {
           className={`${ui.button} ${ui.buttonSecondary}`}
           onClick={() => input.current?.click()}
         >
+          <Icon name="upload" size={16} />
           {label} 선택
         </button>
         <span id={`${id}-file`} className={`${ui.muted} ${styles.fileName}`}>
-          {file ? `${file.name} · ${formatFileSize(file.size)}` : "선택한 파일 없음"}
+          {dragging
+            ? "여기에 파일을 놓아주세요"
+            : file
+              ? `${file.name} · ${formatFileSize(file.size)}`
+              : "파일을 끌어다 놓거나 버튼을 눌러 선택하세요"}
         </span>
       </div>
     </Field>
   );
 }
 
-export function UploadForm({ options, initialProjectUuid, range, releasePlaceholder }: {
+export function UploadForm({ options, initialProjectUuid, range, minReleaseAt }: {
   options: UploadOptions;
   initialProjectUuid?: string;
   range: number;
-  releasePlaceholder: string;
+  minReleaseAt: string;
 }) {
   const [state, setState] = useState<SavedUpload>({});
   const [phase, setPhase] = useState<Phase>("idle");
@@ -433,6 +466,7 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
                 label="포스터 이미지"
                 accept={imageAccept}
                 required
+                disabled={busy}
                 error={errors.poster}
                 hint="WebP · 10MB 이하"
                 file={form.poster}
@@ -488,6 +522,7 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
             label="영상 파일"
             accept={videoAccept}
             required
+            disabled={busy}
             error={errors.video}
             hint="MP4 · 500MB 이하"
             file={form.video}
@@ -497,6 +532,7 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
             id="cover"
             label="표지 이미지"
             accept={imageAccept}
+            disabled={busy}
             error={errors.cover}
             hint="WebP · 10MB 이하"
             file={form.cover}
@@ -518,17 +554,24 @@ export function UploadForm({ options, initialProjectUuid, range, releasePlacehol
             htmlFor="releaseAt"
             required
             error={errors.releaseAt}
-            hint="YYYY-MM-DD HH:mm (KST)"
+            hint="클릭해 달력에서 날짜와 시간을 선택하세요 (한국 시간 KST)"
           >
             <input
               id="releaseAt"
               name="releaseAt"
+              type="datetime-local"
               required
-              autoComplete="off"
-              value={form.releaseAt}
-              onChange={(event) => update({ releaseAt: event.target.value })}
-              placeholder={releasePlaceholder}
-              className={ui.input}
+              min={minReleaseAt}
+              value={form.releaseAt.replace(" ", "T")}
+              onChange={(event) => update({ releaseAt: event.target.value.replace("T", " ") })}
+              onClick={(event) => {
+                try {
+                  event.currentTarget.showPicker?.();
+                } catch {
+                  // Some browsers disallow showPicker or already have the picker open.
+                }
+              }}
+              className={`${ui.input} ${styles.dateTimeInput}`}
             />
           </Field>
         </Panel>
