@@ -1,6 +1,6 @@
 import { Page } from "@/components/ui";
 import { requireOperator } from "@/lib/auth";
-import { addDays, kstDate, parseRange } from "@/lib/metrics";
+import { kstDateTime, parseRange } from "@/lib/metrics";
 import { loadUploadOptions } from "@/lib/upload";
 import { UploadForm } from "./UploadForm";
 
@@ -12,7 +12,7 @@ export default async function UploadPage({ searchParams }: {
   const range = parseRange(params.range);
   const options = await loadUploadOptions();
   const preset = options.projects.find((project) => project.uuid === params.projectId)?.uuid;
-  const today = kstDate(new Date());
+  const minReleaseAt = kstDateTime(new Date()).replace(" ", "T");
 
   return (
     <Page title="업로드" breadcrumb={[{ label: "프로젝트 목록", href: `/?range=${range}` }, { label: "업로드" }]} sampleNotice={false} narrow>
@@ -22,7 +22,7 @@ export default async function UploadPage({ searchParams }: {
         options={options}
         initialProjectUuid={preset}
         range={range}
-        releasePlaceholder={`${addDays(today, 1)} 18:00`}
+        minReleaseAt={minReleaseAt}
       />
     </Page>
   );
