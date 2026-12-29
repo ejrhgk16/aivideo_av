@@ -17,7 +17,8 @@ export default function TabLayout() {
     iconColor={{ default: colors.muted, selected: colors.accent }}
     labelStyle={{ default: { fontFamily: typography.medium, fontSize: 11, color: colors.muted }, selected: { color: colors.accent } }}
     disableTransparentOnScrollEdge labelVisibilityMode="labeled">
-    {tabs.map(tab => <NativeTabs.Trigger name={tab.name} key={tab.name} disableAutomaticContentInsets>
+    {/* 빼꼼(recommend)만 전체 화면 영상이라 하단 자동 여백을 끄고, 나머지 스크롤 탭은 탭바 하단 여백을 유지한다. */}
+    {tabs.map(tab => <NativeTabs.Trigger name={tab.name} key={tab.name} disableAutomaticContentInsets={tab.name === 'recommend'}>
       <NativeTabs.Trigger.Icon src={<NativeTabs.Trigger.VectorIcon family={Feather} name={tab.icon} />} />
       <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>
     </NativeTabs.Trigger>)}
