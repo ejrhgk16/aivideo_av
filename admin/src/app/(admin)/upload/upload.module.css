@@ -38,9 +38,34 @@
   pointer-events: none;
 }
 
+.dropZone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 10px;
+  background: var(--card);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.dropZoneActive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dropZoneDisabled {
+  opacity: 0.65;
+}
+
 .fileName {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.dateTimeInput {
+  cursor: pointer;
 }
 
 .errorSummary {
