@@ -137,7 +137,7 @@ beforeEach(() => {
   jest.mocked(getWatchHistory).mockReset();
 });
 
-test('prefetches home data on focus and shows pill tabs 오늘·랭킹·장르 without the old tabs', async () => {
+test('prefetches home data on focus and shows pill tabs 오늘·랭킹·분류 without the old tabs', async () => {
   const requests = setupRequests();
   const view = renderHome();
   await waitFor(() => expect(requests).toHaveLength(1));
@@ -148,7 +148,7 @@ test('prefetches home data on focus and shows pill tabs 오늘·랭킹·장르 w
   expect(getWatchHistory).toHaveBeenCalledWith(1);
   expect(screen.getByRole('tab', { name: '오늘', selected: true })).toBeOnTheScreen();
   expect(screen.getByRole('tab', { name: '랭킹' })).toBeOnTheScreen();
-  expect(screen.getByRole('tab', { name: '장르' })).toBeOnTheScreen();
+  expect(screen.getByRole('tab', { name: '분류' })).toBeOnTheScreen();
   expect(screen.queryByRole('tab', { name: '최신' })).toBeNull();
   expect(screen.queryByRole('tab', { name: '추천' })).toBeNull();
   view.unmount();
@@ -318,7 +318,7 @@ test('shows one loader for the selected Home tab until its requests settle', asy
   expect(await screen.findByText('TOP 3 작품이 없어요')).toBeOnTheScreen();
   expect(screen.queryByRole('progressbar', { name: '로딩 중' })).toBeNull();
 
-  await userEvent.setup().press(screen.getByRole('tab', { name: '장르' }));
+  await userEvent.setup().press(screen.getByRole('tab', { name: '분류' }));
   expect(screen.getAllByRole('progressbar', { name: '로딩 중' })).toHaveLength(1);
   await act(async () => { genreRequest.resolve([]); await genreRequest.promise; });
   expect(await screen.findByText('장르가 없어요')).toBeOnTheScreen();
@@ -343,19 +343,25 @@ test('shows one loader for the selected Home tab until its requests settle', asy
   view.unmount();
 });
 
-test('keeps the genre catalog independent of the loaded drama page and opens its code', async () => {
+test('분류 탭은 상단 장르 칩과 장르별 작품 섹션을 보여주고, 칩 선택 시 해당 장르 목록을 불러온다', async () => {
   const requests = setupRequests();
   const view = renderHome();
   await waitFor(() => expect(requests).toHaveLength(1));
   await resolvePage(requests[0], page([first], 1, false));
-  await userEvent.setup().press(screen.getByRole('tab', { name: '장르' }));
-  expect(await screen.findByRole('button', { name: '로맨스 작품 찾기' })).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: '액션 작품 찾기' })).toBeOnTheScreen();
-  expect(screen.getByLabelText('로맨스 표지')).toHaveProp('source', [{ uri: 'https://cdn.example.test/landscape.webp' }]);
-  expect(screen.getByLabelText('액션 표지 없음')).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('button', { name: '액션 작품 찾기' }));
-  await waitFor(() => expect(view.getPathnameWithParams()).toBe('/search?genre=ACTION'));
-  expect(await screen.findByText('검색 화면')).toBeOnTheScreen();
+  await userEvent.setup().press(screen.getByRole('tab', { name: '분류' }));
+
+  expect(await screen.findByRole('button', { name: '전체 분류', selected: true })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '로맨스 분류', selected: false })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '액션 분류', selected: false })).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: '로맨스' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '첫 작품 작품 소개' })).toBeOnTheScreen();
+
+  await userEvent.setup().press(screen.getByRole('button', { name: '액션 분류' }));
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(getDramaList).toHaveBeenLastCalledWith({ genre: 'ACTION', page: 1 });
+  await resolvePage(requests[1], page([makeDrama('act-1', '액션 신작', action)], 1, false));
+  await userEvent.setup().press(await screen.findByRole('button', { name: '액션 신작 작품 소개' }));
+  await waitFor(() => expect(view.getPathname()).toBe('/drama/act-1'));
   view.unmount();
 });
 
@@ -400,10 +406,10 @@ test('genre fetch failure does not discard catalog and can be retried independen
   await waitFor(() => expect(requests).toHaveLength(1));
   await resolvePage(requests[0], page([first], 1, false));
   expect(await screen.findByRole('button', { name: '첫 작품 작품 소개' })).toBeOnTheScreen();
-  await userEvent.setup().press(screen.getByRole('tab', { name: '장르' }));
+  await userEvent.setup().press(screen.getByRole('tab', { name: '분류' }));
   expect(await screen.findByText('장르를 불러오지 못했어요')).toBeOnTheScreen();
   await userEvent.setup().press(screen.getByRole('button', { name: '다시 시도' }));
-  expect(await screen.findByRole('button', { name: '액션 작품 찾기' })).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: '액션' })).toBeOnTheScreen();
   view.unmount();
 });
 

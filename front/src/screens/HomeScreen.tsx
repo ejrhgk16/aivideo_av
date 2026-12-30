@@ -17,9 +17,10 @@ import { radius, spacing, textSizes } from '@/common/theme/tokens';
 import { createThemedStyles, useColors } from '@/common/theme/theme';
 import { useUser } from '@/features/user/UserProvider';
 
-const tabs = ['오늘', '랭킹', '장르'] as const;
+const tabs = ['오늘', '랭킹', '분류'] as const;
 
 type CollectionStatus = 'loading' | 'loaded' | 'error';
+type CategoryPageState = { status: CollectionStatus; items: DramaSummary[]; hasNext: boolean };
 type Episode = DramaContent['episodes'][number];
 type HeroContent = { dramaUuid: string; status: CollectionStatus; content: DramaContent | null };
 type ResumeItem = Extract<WatchHistoryItem, { contentType: 'EPISODE' }>;
@@ -74,6 +75,8 @@ export function HomeScreen() {
   const [catalogStatus, setCatalogStatus] = useState<CollectionStatus>('loading');
   const [genres, setGenres] = useState<GenreSummary[]>([]);
   const [genresStatus, setGenresStatus] = useState<CollectionStatus>('loading');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [categoryPages, setCategoryPages] = useState<Record<string, CategoryPageState>>({});
   const [history, setHistory] = useState<ResumeItem[]>([]);
   const [historyStatus, setHistoryStatus] = useState<CollectionStatus>('loading');
   const [heroContent, setHeroContent] = useState<HeroContent | null>(null);
@@ -113,6 +116,7 @@ export function HomeScreen() {
     setFeatured(null); setCampaign(null); setTopThree(null); setCatalog([]);
     setFeaturedStatus('loading'); setTopThreeStatus('loading'); setCatalogStatus('loading');
     setGenres([]); setGenresStatus('loading');
+    setSelectedCategory('all'); setCategoryPages({});
     setHistory([]); setHistoryStatus('loading');
     setHeroContent(null); setSavedOverrides({}); setSaving(false); setLockedEpisode(null);
     if (isRestoring) return () => { active = false; generation.current += 1; inFlight.current = false; };
@@ -237,6 +241,27 @@ export function HomeScreen() {
     );
   };
   const retryCatalog = () => void loadCatalog(generation.current, sessionVersion);
+  const loadCategory = useCallback((code: string) => {
+    const requestGeneration = generation.current;
+    const version = sessionVersion;
+    setCategoryPages((current) => ({ ...current, [code]: { status: 'loading', items: [], hasNext: false } }));
+    void getDramaList({ genre: code, page: 1 }).then(
+      (result) => {
+        if (generation.current !== requestGeneration || !isCurrentSession(version)) return;
+        setCategoryPages((current) => ({ ...current, [code]: { status: 'loaded', items: result.items, hasNext: result.hasNext } }));
+      },
+      (error) => {
+        if (generation.current !== requestGeneration || !isCurrentSession(version) || error instanceof SessionChangedError) return;
+        setCategoryPages((current) => ({ ...current, [code]: { status: 'error', items: [], hasNext: false } }));
+      },
+    );
+  }, [isCurrentSession, sessionVersion]);
+  const selectCategory = (code: string) => {
+    setSelectedCategory(code);
+    if (code === 'all') return;
+    const cached = categoryPages[code];
+    if (!cached || cached.status === 'error') loadCategory(code);
+  };
 
   const heroResponder = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_event, gestureState) => featuredDramas.length > 1 && Math.abs(gestureState.dx) > 12 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
@@ -359,19 +384,74 @@ export function HomeScreen() {
   const ranks = topThreeStatus === 'loaded' && topThreeDramas.length > 0
     ? <ApiRankRows dramas={topThreeDramas} onPress={openDetail} />
     : collectionState(topThreeStatus, 'TOP 3', '새로운 작품을 준비하고 있어요.', () => retryCollection('EDITORIAL_TOP_3'));
+  const gridColumns = width >= 700 ? 4 : 3;
+  const renderCategoryCard = (drama: DramaSummary, style: StyleProp<ViewStyle>) => (
+    <Pressable key={drama.uuid} accessibilityRole="button" accessibilityLabel={drama.title + ' 작품 소개'} style={style} onPress={() => openDetail(drama)}>
+      <View style={styles.categoryPoster}>
+        <ApiDramaImage imageUrl={drama.imageUrls.poster} title={drama.title} style={StyleSheet.absoluteFill} />
+        <LinearGradient pointerEvents="none" colors={['transparent', colors.mediaBack]} style={styles.categoryScrim} />
+        {drama.freeEpisodeCount > 0 ? <View style={styles.freeBadge}><AppText weight="semibold" style={styles.freeBadgeText}>{drama.freeEpisodeCount}화 무료</AppText></View> : null}
+        <AppText weight="semibold" style={styles.episodeCountText}>총 {drama.episodeCount}화</AppText>
+      </View>
+      <AppText weight="semibold" numberOfLines={1} style={styles.cardTitle}>{drama.title}</AppText>
+      <AppText numberOfLines={1} style={styles.cardMeta}>{genreLabel(drama)}</AppText>
+    </Pressable>
+  );
+  const categorySections = genres
+    .map((genre) => ({
+      genre,
+      items: catalog.filter((drama) => drama.genres.some((itemGenre) => itemGenre.code === genre.code)),
+    }))
+    .filter((section) => section.items.length > 0);
+  const activeGenre = genres.find((genre) => genre.code === selectedCategory);
+  const activeCategoryPage = selectedCategory === 'all' ? null : categoryPages[selectedCategory];
+  const categoryGridRows: DramaSummary[][] = [];
+  if (activeCategoryPage?.status === 'loaded') {
+    for (let index = 0; index < activeCategoryPage.items.length; index += gridColumns) {
+      categoryGridRows.push(activeCategoryPage.items.slice(index, index + gridColumns));
+    }
+  }
   const genreContent = genresStatus === 'error'
-    ? <EmptyState title="장르를 불러오지 못했어요" description="잠시 후 다시 확인해 주세요." action="다시 시도" onAction={retryGenres} />
+    ? <View style={styles.section}><EmptyState title="장르를 불러오지 못했어요" description="잠시 후 다시 확인해 주세요." action="다시 시도" onAction={retryGenres} /></View>
     : genres.length === 0
-      ? <EmptyState title="장르가 없어요" description="작품 장르를 준비하고 있어요." />
-      : <View style={styles.genreList}>{genres.map((genre) => {
-        const drama = catalog.find((item) => item.genres.some((itemGenre) => itemGenre.code === genre.code));
-        const imageUrl = drama?.imageUrls.posterLandscape ?? drama?.imageUrls.poster ?? null;
-        return <Pressable key={genre.id} style={styles.genreTile} accessibilityRole="button" accessibilityLabel={`${genre.name} 작품 찾기`} onPress={() => openGenre(genre.code)}>
-          <ApiDramaImage imageUrl={imageUrl} title={genre.name} style={StyleSheet.absoluteFill} />
-          <LinearGradient pointerEvents="none" colors={[colors.mediaBack, 'transparent']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
-          <View style={styles.genreContent}><AppText weight="bold" style={styles.genreTitle}>{genre.name}</AppText><Icon name="arrow-up-right" color={colors.onMedia} size={24} /></View>
-        </Pressable>;
-      })}</View>;
+      ? <View style={styles.section}><EmptyState title="장르가 없어요" description="작품 장르를 준비하고 있어요." /></View>
+      : <View style={styles.categoryWrap}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryChips}>
+          {[{ code: 'all', name: '전체' }, ...genres].map((item) => {
+            const selected = selectedCategory === item.code;
+            return <Pressable key={item.code} accessibilityRole="button" accessibilityLabel={`${item.name} 분류`} accessibilityState={{ selected }} hitSlop={{ top: 4, bottom: 4 }} style={[styles.categoryChip, selected && styles.categoryChipSelected]} onPress={() => selectCategory(item.code)}>
+              <AppText weight={selected ? 'bold' : 'medium'} style={[styles.categoryChipText, selected && styles.categoryChipSelectedText]}>{item.name}</AppText>
+            </Pressable>;
+          })}
+        </ScrollView>
+        {selectedCategory === 'all' ? (
+          catalogStatus === 'loading' ? <LoadingState />
+            : catalogStatus === 'error' ? <View style={styles.section}><EmptyState title="작품을 불러오지 못했어요" description="잠시 후 다시 확인해 주세요." action="다시 시도" onAction={retryCatalog} /></View>
+              : categorySections.length === 0 ? <View style={styles.section}><EmptyState title="아직 등록된 작품이 없어요" description="새로운 이야기를 준비하고 있어요." /></View>
+                : <View style={styles.categorySections}>{categorySections.map(({ genre, items }) => (
+                  <View key={genre.id}>
+                    <View style={styles.sectionHead}><SectionTitle title={genre.name} action="더보기" onAction={() => selectCategory(genre.code)} /></View>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+                      {items.map((drama) => renderCategoryCard(drama, { width: posterWidth, gap: spacing.xs }))}
+                    </ScrollView>
+                  </View>
+                ))}</View>
+        ) : !activeCategoryPage || activeCategoryPage.status === 'loading' ? <LoadingState />
+          : activeCategoryPage.status === 'error' ? <View style={styles.section}><EmptyState title="작품을 불러오지 못했어요" description="잠시 후 다시 확인해 주세요." action="다시 시도" onAction={() => loadCategory(selectedCategory)} /></View>
+            : activeCategoryPage.items.length === 0 ? <View style={styles.section}><EmptyState title={`${activeGenre?.name ?? '선택한 장르'} 작품이 아직 없어요`} description="다른 장르를 둘러보거나 전체 작품을 확인해 보세요." action="전체 분류 보기" onAction={() => selectCategory('all')} /></View>
+              : <View style={styles.section}>
+                <View style={styles.categoryGridHead}>
+                  <AppText weight="semibold" style={styles.categoryGridMeta}>{activeGenre?.name ?? ''} 작품 · {activeCategoryPage.items.length}편{activeCategoryPage.hasNext ? ' 이상' : ''}</AppText>
+                  {activeCategoryPage.hasNext ? <Pressable accessibilityRole="button" onPress={() => openGenre(selectedCategory)} style={styles.textLink}><AppText weight="semibold" style={styles.textLinkLabel}>더 보기</AppText><Icon name="chevron-right" size={16} color={colors.accent} /></Pressable> : null}
+                </View>
+                <View style={styles.categoryGrid}>{categoryGridRows.map((row, rowIndex) => (
+                  <View key={rowIndex} style={styles.categoryGridRow}>
+                    {row.map((drama) => renderCategoryCard(drama, styles.categoryGridItem))}
+                    {Array.from({ length: Math.max(0, gridColumns - row.length) }, (_, spacerIndex) => <View key={spacerIndex} style={styles.categoryGridItem} />)}
+                  </View>
+                ))}</View>
+              </View>}
+      </View>;
 
   return (
     <Page header={<AppTopBar />} scroll={!contentLoading} contentStyle={contentLoading ? [styles.page, { flex: 1 }] : styles.page}>
@@ -383,7 +463,7 @@ export function HomeScreen() {
         {peekStrip}
         {browseSections}
         {genreBanner}
-      </> : tab === '랭킹' ? <View style={styles.section}>{ranks}</View> : <View style={styles.section}>{genreContent}</View>}
+      </> : tab === '랭킹' ? <View style={styles.section}>{ranks}</View> : genreContent}
       {hero ? <EpisodeUnlockDialog
         episode={lockedEpisode}
         dramaTitle={hero.title}
@@ -451,5 +531,24 @@ const useStyles = createThemedStyles((colors) => ({
   campaignBanner: { marginHorizontal: spacing.md, marginTop: spacing.lg, borderRadius: radius.md, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: colors.night },
   campaignCopy: { paddingHorizontal: spacing.md, paddingVertical: spacing.md, gap: spacing.xxs },
   campaignTitle: { ...textSizes.body18, color: colors.onMedia }, campaignLink: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, minHeight: 40 }, campaignLinkText: { ...textSizes.label14, color: colors.onMedia },
-  genreList: { gap: spacing.sm, paddingTop: spacing.xs }, genreTile: { minHeight: 176, borderRadius: radius.md, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: colors.night }, genreContent: { padding: spacing.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, genreTitle: { ...textSizes.heading24, color: colors.onMedia },
+  categoryWrap: { gap: spacing.md },
+  categoryChips: { paddingHorizontal: spacing.md, paddingTop: spacing.xxs, paddingBottom: spacing.xs, gap: spacing.xs },
+  // 높이 36 + 위아래 hitSlop 4로 터치 영역 44 확보.
+  categoryChip: { minHeight: 36, paddingHorizontal: spacing.md, justifyContent: 'center', borderRadius: radius.pill, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
+  categoryChipSelected: { borderColor: colors.accent, backgroundColor: colors.accent + '18' },
+  categoryChipText: { ...textSizes.label14, color: colors.muted },
+  categoryChipSelectedText: { color: colors.accent },
+  categorySections: { gap: spacing.lg },
+  categoryPoster: { aspectRatio: 2 / 3, overflow: 'hidden', borderRadius: radius.sm, borderCurve: 'continuous', backgroundColor: colors.elevated },
+  categoryScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '42%' },
+  freeBadge: { position: 'absolute', top: spacing.xxs + 2, left: spacing.xxs + 2, paddingHorizontal: spacing.xs - 2, paddingVertical: 2, borderRadius: radius.xs, backgroundColor: colors.mediaBack },
+  freeBadgeText: { fontSize: 11, lineHeight: 14, color: colors.onMedia },
+  episodeCountText: { position: 'absolute', right: spacing.xs - 2, bottom: spacing.xxs + 2, fontSize: 11, lineHeight: 14, color: colors.onMedia },
+  categoryGridHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
+  categoryGridMeta: { ...textSizes.label14, color: colors.muted },
+  textLink: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 2 },
+  textLinkLabel: { ...textSizes.label14, color: colors.accent },
+  categoryGrid: { gap: spacing.md },
+  categoryGridRow: { flexDirection: 'row', gap: spacing.xs },
+  categoryGridItem: { flex: 1, minWidth: 0, gap: spacing.xxs },
 }));
