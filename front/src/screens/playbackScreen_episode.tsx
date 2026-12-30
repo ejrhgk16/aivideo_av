@@ -27,6 +27,18 @@ import { createPlaybackAnalyticsTracker } from '@/features/analytics/playbackAna
 type LoadState = 'loading' | 'loaded' | 'not-found' | 'error';
 type Props = { id: string; dramaId?: string };
 
+/**
+ * useVideoPlayer의 useReleasingSharedObject cleanup이 useFocusEffect보다 먼저 실행돼
+ * 언마운트 시 이미 해제된 네이티브 플레이어에 pause()를 호출하면 크래시가 난다.
+ */
+function safePause(player: { pause: () => void }) {
+  try {
+    player.pause();
+  } catch {
+    // 이미 해제된 SharedObject는 정리 완료 상태이므로 무시한다.
+  }
+}
+
 export function PlaybackScreenEpisode({ id, dramaId }: Props) {
   const router = useRouter();
   const { isRestoring, sessionVersion, isCurrentSession, sessionExpired, user } = useUser();
@@ -210,7 +222,7 @@ function PlaybackVideo({ id, playback, dramaId, onBack, onRetry }: {
       setIsFocused(false);
       setAnalyticsSessionId(null);
       previousPlaybackTime.current = null;
-      player.pause();
+      safePause(player);
     };
   }, [player, dramaId, id, playback.videoUuid, isRestoring, sessionVersion, isCurrentSession]));
   useEffect(() => {
@@ -326,17 +338,17 @@ function PlaybackVideo({ id, playback, dramaId, onBack, onRetry }: {
   };
   const openEpisodes = () => {
     if (!dramaId) return;
-    player.pause();
+    safePause(player);
     router.push({ pathname: '/drama/[id]', params: { id: dramaId, tab: 'episodes' } });
   };
   const openDrama = () => {
     if (!dramaId) return;
-    player.pause();
+    safePause(player);
     router.push({ pathname: '/drama/[id]', params: { id: dramaId } });
   };
   const selectEpisode = (episode: DramaContent['episodes'][number] | null) => {
     if (!episode || !dramaId) return;
-    player.pause();
+    safePause(player);
     if (episode.pricePoints > 0 && !episode.isUnlocked) {
       setLockedEpisode(episode);
       return;
@@ -365,7 +377,7 @@ function PlaybackVideo({ id, playback, dramaId, onBack, onRetry }: {
   const openNext = () => {
     if (nextNeedsAccess) return;
     if (needsCharge) {
-      player.pause();
+      safePause(player);
       if (ad.canWatch) void ad.watch();
       else router.push('/points');
       return;
@@ -409,7 +421,7 @@ function PlaybackVideo({ id, playback, dramaId, onBack, onRetry }: {
       {buffering && !(controlsVisible && !ended) ? <View pointerEvents="none" style={styles.buffering}>{bufferingIndicator}</View> : null}
       {(controlsVisible || ended) && <>
         <View style={[styles.topControls, { paddingTop: insets.top + 6 }]}>
-          <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="닫기" style={styles.iconButton}>
+          <Pressable onPress={() => { safePause(player); onBack(); }} accessibilityRole="button" accessibilityLabel="닫기" style={styles.iconButton}>
             <Icon name="x" color={colors.onMedia} />
           </Pressable>
           <View style={styles.heading}>

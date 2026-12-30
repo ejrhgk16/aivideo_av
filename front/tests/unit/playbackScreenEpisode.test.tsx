@@ -928,3 +928,14 @@ test('last episode end card has no primary and replays from the start', async ()
   expect(screen.queryByText('1화 끝')).not.toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '일시정지' })).toBeOnTheScreen();
 });
+
+test('unmounting playback does not crash when native VideoPlayer was already released before focus cleanup', async () => {
+  const view = renderEpisode();
+  await resolvePlayback(view);
+  const player = mockVideoPlayers[0];
+  player.pause.mockImplementation(() => {
+    throw new Error('Unable to find the native shared object associated with given JavaScript object');
+  });
+
+  expect(() => view.unmount()).not.toThrow();
+});
