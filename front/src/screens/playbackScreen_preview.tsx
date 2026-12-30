@@ -26,6 +26,18 @@ type PreviewState =
   | { kind: 'ready'; drama: DramaContent; playback: PreviewPlayback }
   | { kind: 'error' };
 
+/**
+ * useVideoPlayer의 useReleasingSharedObject cleanup이 useFocusEffect보다 먼저 실행돼
+ * 언마운트 시 이미 해제된 네이티브 플레이어에 pause()를 호출하면 크래시가 난다.
+ */
+function safePause(player: { pause: () => void }) {
+  try {
+    player.pause();
+  } catch {
+    // 이미 해제된 SharedObject는 정리 완료 상태이므로 무시한다.
+  }
+}
+
 export function PlaybackScreenPreview({ dramaId, videoId }: { dramaId: string; videoId: string }) {
   const router = useRouter();
   const { isRestoring, sessionVersion, isCurrentSession, user } = useUser();
@@ -168,7 +180,7 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
 
   useFocusEffect(useCallback(() => () => {
     clearHideTimer();
-    player.pause();
+    safePause(player);
   }, [clearHideTimer, player]));
   useFocusEffect(useCallback(() => {
     if (isRestoring || !user || durationMs <= 0) return;
@@ -231,11 +243,11 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
   }, [clearHideTimer, showControls]);
 
   const openEpisodes = () => {
-    player.pause();
+    safePause(player);
     router.push({ pathname: '/drama/[id]', params: { id: drama.uuid, tab: 'episodes' } });
   };
   const watchResume = () => {
-    player.pause();
+    safePause(player);
     if (!resume) {
       router.push({ pathname: '/drama/[id]', params: { id: drama.uuid } });
       return;
@@ -274,7 +286,7 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
     <Pressable style={StyleSheet.absoluteFill} onPress={toggleControls} accessibilityLabel="재생 컨트롤 표시 또는 숨기기" />
     {controlsVisible && <>
       <View style={[styles.topControls, { paddingTop: insets.top + 6 }]}>
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="닫기" style={styles.iconButton}>
+        <Pressable onPress={() => { safePause(player); onClose(); }} accessibilityRole="button" accessibilityLabel="닫기" style={styles.iconButton}>
           <Icon name="x" color={colors.onMedia} />
         </Pressable>
         <View style={styles.heading} />
@@ -299,7 +311,7 @@ function PreviewVideo({ drama, url, videoId, durationMs, initialSaved, savedWrit
       </Pressable>
       <View style={[styles.bottomControls, { paddingBottom: insets.bottom + 12 }]}>
         {drama.productionCompany ? <AppText style={styles.studio}>{drama.productionCompany}</AppText> : null}
-        <Pressable onPress={() => { player.pause(); router.push({ pathname: '/drama/[id]', params: { id: drama.uuid } }); }} accessibilityRole="button" accessibilityLabel={`${drama.title} 작품 상세 보기`} style={styles.bottomTitleButton}>
+        <Pressable onPress={() => { safePause(player); router.push({ pathname: '/drama/[id]', params: { id: drama.uuid } }); }} accessibilityRole="button" accessibilityLabel={`${drama.title} 작품 상세 보기`} style={styles.bottomTitleButton}>
           <AppText weight="bold" numberOfLines={1} style={styles.bottomTitle}>{drama.title}</AppText>
           <Icon name="chevron-right" color={colors.onMedia} size={21} />
         </Pressable>
